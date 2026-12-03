@@ -62,7 +62,7 @@ import {
     .danger {
       border-color: #d17878;
     }
-    :host(.midi-design-overlay) dialog {
+    :host(.looper-design-overlay) dialog {
       color: var(--al-text);
       background: linear-gradient(145deg, #27292d, var(--al-surface) 75%);
       border-color: var(--al-border);
@@ -76,7 +76,7 @@ import {
         0 16px 50px #0008;
       font-size: 16px;
     }
-    :host(.midi-design-overlay) p {
+    :host(.looper-design-overlay) p {
       color: var(--al-muted);
     }
   `,

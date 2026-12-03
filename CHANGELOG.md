@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.17.0 — 2026-12-03
+
+- Align audience and performance-recording loop playback with the existing capture-correction delay (0–1000ms) while keeping internal playback, microphone live send and stored PCM unchanged. Bounded device-clock loop-only ring buffer; pause/Stop/mute tails follow the delayed audience timeline, calibration/import/reset clear history. Both audience and encoder retain the same mix; no automatic microphone mute or new delay setting.
+- Share existing MIDI save/load icons with Audio via ProjectFileIcon; preserve identical Session button dimensions and styling. Explain the alignment and its limits in Audio settings.
+
+- Record the exact virtual Performance mix instead of a separate microphone/internal-master mix. Share FX, track mutes/gains, live-send switch/gain, audience master and clipping between audience and encoder; remove recorder Live-Eingang checkbox/config. Recorder-only start does not activate audience hardware, and muted live-send needs no microphone. Transport independence and encoder limits unchanged.
+
+- Set all Audio tracks to 100% by default and on volume/full reset; extend track sliders and actual PCM gain to 0–150%. Preserve saved project levels and allow amplified gains in Audio archives. MIDI and output master gains unchanged.
+- Add lossless Audio project save/load (.audioloop): versioned bounded Float32 binary archive, complete loops/overdubs, relative phases, timing, mix and active FX settings. Validate before confirmed atomic restore, resample offline when needed; load paused without imported devices, calibration, monitoring or audience activation. Playback-only engine initialization does not request a microphone.
+- Add independent Audio performance recording with a third parallel Worklet output and browser MediaRecorder: loops plus optional post-FX live input, master gain, no click/calibration. Loop pause/play/Stop never stops the recorder. Prefer WebM/Opus, supported Ogg/MP4 fallback; explicit stop/save/discard,30min/64MiB safety limits, interruption handling and unsaved-clip navigation guards. No individual-track export, new dependency or release.
+
+- Replace experimental Pitch Snap with HardTune (stable tune ID): fully wet default, key and major/natural-minor/chromatic scale,0–50ms retune with immediate0ms mode, bounded normalized-difference voice tracking and target hysteresis. Add persistent Info-dialog controls, upgrade old Pitch Snap preferences to100%/C-major/0ms, preserve other presets and baked PCM. No dependency additions; monophonic experimental grain pitch shifting, not guaranteed professional AutoTune/formant preservation or hardware latency.
+
+- Cap uniform Audio FX buttons at124px, fitting the longest label plus key badge without stretching; keep three desktop columns and38px height. Limit the desktop FX card to its required width and return surplus space to other setup cards.
+
+- Keep Audio FX in three columns on desktop/laptop; redistribute setup-card width from routing toward FX instead of shrinking the controls. Preserve38px buttons, neutral badges and responsive narrow-screen fallback.
+
+- Match Audio FX buttons to Session controls: uniform38px height,15px text and7px10px padding, equal responsive grid widths including Clean, neutral anthracite key badges. Preserve effects, DSP and keyboard behavior.
+
+- Optimize Audio FX for live use: one-click buttons in Soundeffekte/Stimme & Raum, separate Clean, physical Numpad labels/shortcuts (0 Clean;7/8/9 Kick/Snare/Hi-Hat;4/5/6 Bass/Crunch/Robot;1/2/3 Hall/Chorus/Echo;Decimal Pitch Snap). Keep top-row track and MIDI mappings. Move amount/description into Info-icon settings; add local monitoring test with safe restoration and cancellation of late activation. Remove Telefon/Punch/Auto-Wah/Wobble from catalog, types and DSP; old profiles normalize to Clean, recorded PCM unchanged. Existing eleven presets remain exclusive, not stacked.
+
+- Add nine live input presets without dependencies: Kick, Snare, Hi-Hat, Crunch, Robot, Auto-Wah, tempo-aware Wobble, stereo Chorus and experimental chromatic Pitch Snap for monophonic vocals. Compact 15-preset selector, global per-preset controls, shared recording/monitor/audience DSP. Document7–19ms Chorus voices and4–24ms Pitch Snap wet windows with roughly32–40ms past-signal analysis, not a guaranteed measured hardware latency or professional/formant-preserving autotuner.
+- Refine Audio capture handover: selection and queueing never close the current recording/overdub. Keep automatic recording-to-overdub continuous while a later explicit start is queued; hand over only at its actual boundary. Supersedes the earlier immediate-overdub-end-on-selection Audio policy; MIDI unchanged.
+
+- Centralize Audio capture ownership across first recordings, queued overdubs and automatic transitions. Starting a new take closes other takes with their compensated tails intact; newest start requests replace stale queues and explicit starts win over auto-overdub at a shared boundary. Track selection no longer redirects an ongoing first recording. Preserve immediate selection-end for overdub via the common close path, and allow same-route track selection during first recordings without permitting device changes. MIDI, input FX and output routing unchanged.
+
+- Add opt-in Audio Performance mode (off by default): direct internal loops/metronome output plus independently selected audience output with shared loops and post-FX live input, no click/calibration leakage. Separate output/live-send gains, capture-safe output changes, explicit sink-before-play activation, fail-closed bridge cleanup and local preferences. Preserve normal one-output UI, PCM takes and MIDI. Remove redundant Audio-Loops and selected-output captions; retain Pausiert. Discord can use CABLE Input/Output without Voicemeeter while the app is active; switch back to the real microphone when closing it.
+
+- Fix Audio progress rings and excessive unmute waits after Stop when old track starts lie after the rewound transport. Share cyclic playback position with the UI; schedule Audio activation at the next common bar when timing is established, otherwise at the next cyclic track boundary. Preserve Immediate, recording/overdub boundary guards and MIDI behavior. Use exact confirmed bar duration and sample-rounded boundaries. Restyle Audio Info popovers and place Reset directly below Session actions without a separator.
+
+- Add an Audio Session card with genuine pause/resume, non-destructive Stop, per-track queued All mute/active and guarded P/Pause/Shift+A shortcuts. Keep device time/monitoring running while transport time is frozen; retain pre-pause/Stop compensated capture tails and exclude paused input. Request temporary microphone/device permission on Audio entry without starting the transport, allow device preselection, recover stale suspension warnings, stack routing devices with compact adjacent levels, keep one calibration action and remove track device labels. Make input effects global, including continuous DSP tails and v2 preset persistence with first-track v1 migration. No commit, publishing or Audio storage/export feature.
+
+- Redesign the complete Audio workspace and app-owned settings, FX, calibration and reset dialogs to match MIDI. Share the design tokens/control/track/overlay styles and loop-state icon component; keep Audio routing, metronome and input effects in one desktop tool row, responsive content-safe tracks and visible unmute countdowns. Restore modal-close performance focus after render in both modes. The initial visual-only step preserved engine/DSP/project formats; the follow-up session/device/global-FX changes are listed above.
+
+- Add MIDI Shift+A for All mute/active and P/Pause for phase-preserving pause/resume in Live and Editor, with input/dialog/modifier/repeat guards. Queue All active at each track's own next loop boundary (or respect Immediate); repeat during pending unmute mutes all and cancels remaining queues. Keep plain piano A and Audio shortcuts unchanged.
+
+- Render zero-progress loop rings as a solid background instead of a zero-length conic gradient, preventing the bright twelve-o'clock seam. Preserve non-zero progress and MIDI muted-ring colors in the shared MIDI/Audio rendering.
+
 ## v0.16.3 — 2026-11-18
 
 - Simplify the piano roll: compact info header and on-demand help, grouped edit/grid/view tools and an eighth-note default grid. Replace the tall controller editor/value field with 22px Sustain/Sostenuto lanes; show optional Soft/Hold 2 lanes on request or when recorded. New pedal edits are on/off; preserve original intermediate values during time edits, shared history and coupled scrolling. Keep keyboard focus after pedal interval ids change.

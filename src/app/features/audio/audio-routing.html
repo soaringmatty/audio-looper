@@ -1,162 +1,242 @@
 @let vm = workspace.view();
-<div class="routing-card input-routing">
-  <div class="routing-heading">
-    <label for="audio-input">Eingang</label
-    ><span class="routing-track">Spur {{ vm.selected + 1 }}</span>
-  </div>
-  <select
-    id="audio-input"
-    aria-label="Audioeingang"
-    [title]="vm.audio.actualInput"
-    [disabled]="vm.routeLocked || !vm.audio.inputs.length"
-    [ngModel]="vm.audio.inputId"
-    (ngModelChange)="vm.audio.changeInput($event); workspace.refresh()"
-  >
-    @if (!vm.audio.inputs.length) {
-      <option [value]="vm.audio.inputId">Geräte nach Audiofreigabe verfügbar</option>
-    }
-    @if (vm.audio.inputMissing) {
-      <option [value]="vm.audio.inputId" disabled>
-        Nicht verfügbar · {{ vm.audio.actualInput }}
-      </option>
-    }
-    @for (d of vm.audio.inputs; track d.deviceId) {
-      <option [value]="d.deviceId">{{ d.label || 'Audioeingang' }}</option>
-    }
-  </select>
-  <div class="routing-meter" [title]="vm.audio.actualSettings">
-    <label for="input-peak">Eingangspegel</label
-    ><strong [class.clipping]="vm.s.inputPeak >= 0.98">{{
-      vm.s.inputPeak >= 0.98 ? 'Clipping' : vm.peak(vm.s.inputPeak)
-    }}</strong
-    ><meter
-      id="input-peak"
-      min="0"
-      max="1"
-      low="0.01"
-      high="0.85"
-      optimum="0.4"
-      [value]="vm.s.inputPeak"
-    >
-      {{ vm.peak(vm.s.inputPeak) }}
-    </meter>
-  </div>
-  <div class="routing-calibration">
-    <button
-      id="main-calibrate"
-      [disabled]="vm.routeLocked"
-      (click)="vm.openCalibration(); workspace.refresh()"
-    >
-      Mit Metronom kalibrieren</button
-    ><button
-      class="correction-chip"
-      [title]="vm.audio.correctionSource + ' · für diesen Ein-/Ausgang'"
-      (click)="vm.openSettings(); workspace.refresh()"
-    >
-      <strong>{{ vm.audio.compensationMs | number: '1.0-1' }} ms</strong
-      ><span>{{ vm.audio.correctionLabel }}</span>
-    </button>
-  </div>
+<div class="tool-heading">
+  <h2>Ein- &amp; Ausgabe</h2>
+  <span class="section-caption" role="status">{{
+    vm.audio.discovering
+      ? 'Geräte freigeben …'
+      : vm.audio.connecting
+        ? 'Verbinden …'
+        : vm.audio.ready
+          ? 'Audio bereit'
+          : 'Audio inaktiv'
+  }}</span>
 </div>
-<div class="routing-card output-routing">
-  <div class="routing-heading"><label for="audio-output">Ausgang</label></div>
-  <select
-    id="audio-output"
-    aria-label="Audioausgang"
-    [title]="vm.audio.actualOutput"
-    [disabled]="vm.routeLocked || !vm.audio.outputSelectable || !vm.audio.outputs.length"
-    [ngModel]="vm.audio.outputId"
-    (ngModelChange)="vm.audio.changeOutput($event); workspace.refresh()"
-  >
-    @if (!vm.audio.outputs.length) {
-      <option [value]="vm.audio.outputId">Geräte nach Audiofreigabe verfügbar</option>
-    }
-    @if (vm.audio.outputMissing) {
-      <option [value]="vm.audio.outputId" disabled>
-        Nicht verfügbar · {{ vm.audio.actualOutput }}
-      </option>
-    }
-    @for (d of vm.audio.outputs; track d.deviceId) {
-      <option [value]="d.deviceId">{{ d.label || 'Audioausgang' }}</option>
-    }
-  </select>
-  <div class="routing-volume">
-    <label for="master-volume">Gesamtlautstärke</label
-    ><strong [class.clipping]="vm.s.outputPeak >= 1">{{
-      vm.s.outputPeak >= 1 ? 'Clipping' : (vm.audio.master * 100 | number: '1.0-0') + ' %'
-    }}</strong
-    ><input
-      id="master-volume"
-      aria-label="Gesamtlautstärke"
-      type="range"
-      min="0"
-      max="1"
-      step="0.01"
-      [(ngModel)]="vm.audio.master"
-      (input)="vm.settings(); workspace.refresh()"
-    />
+<div class="audio-route-grid">
+  <div class="audio-route-row">
+    <div class="audio-device">
+      <label for="audio-input">Eingang</label
+      ><select
+        id="audio-input"
+        aria-label="Audioeingang"
+        [title]="vm.audio.actualInput"
+        [disabled]="vm.routeLocked || !vm.audio.inputs.length"
+        [ngModel]="vm.audio.inputId"
+        (ngModelChange)="vm.audio.changeInput($event); workspace.refresh()"
+      >
+        @if (!vm.audio.inputs.length) {
+          <option [value]="vm.audio.inputId">Geräte freigeben</option>
+        }
+        @if (vm.audio.inputMissing) {
+          <option [value]="vm.audio.inputId" disabled>
+            Nicht verfügbar · {{ vm.audio.actualInput }}
+          </option>
+        }
+        @for (d of vm.audio.inputs; track d.deviceId) {
+          <option [value]="d.deviceId">{{ d.label || 'Audioeingang' }}</option>
+        }
+      </select>
+    </div>
+    <div class="routing-meter" [title]="vm.audio.actualSettings">
+      <label for="input-peak">Pegel</label
+      ><strong [class.clipping]="vm.s.inputPeak >= 0.98">{{
+        vm.s.inputPeak >= 0.98 ? 'Clipping' : vm.peak(vm.s.inputPeak)
+      }}</strong
+      ><meter
+        id="input-peak"
+        min="0"
+        max="1"
+        low="0.01"
+        high="0.85"
+        optimum="0.4"
+        [value]="vm.s.inputPeak"
+      >
+        {{ vm.peak(vm.s.inputPeak) }}
+      </meter>
+    </div>
   </div>
+  <div class="audio-route-row">
+    <div class="audio-device">
+      <label for="audio-output">{{ vm.audio.performanceMode ? 'Intern' : 'Ausgang' }}</label
+      ><select
+        id="audio-output"
+        aria-label="Audioausgang"
+        [title]="vm.audio.actualOutput"
+        [disabled]="
+          vm.audio.performanceRouteLocked || !vm.audio.outputSelectable || !vm.audio.outputs.length
+        "
+        [ngModel]="vm.audio.outputId"
+        (ngModelChange)="vm.audio.changeOutput($event); workspace.refresh()"
+      >
+        @if (!vm.audio.outputs.length) {
+          <option [value]="vm.audio.outputId">Geräte freigeben</option>
+        }
+        @if (vm.audio.outputMissing) {
+          <option [value]="vm.audio.outputId" disabled>
+            Nicht verfügbar · {{ vm.audio.actualOutput }}
+          </option>
+        }
+        @for (d of vm.audio.outputs; track d.deviceId) {
+          <option
+            [value]="d.deviceId"
+            [disabled]="vm.audio.performanceMode && d.deviceId === vm.audio.performanceOutputId"
+          >
+            {{ d.label || 'Audioausgang' }}
+          </option>
+        }
+      </select>
+    </div>
+    <div class="routing-volume">
+      <label for="master-volume">Lautstärke</label
+      ><strong [class.clipping]="vm.s.outputPeak >= 1">{{
+        vm.s.outputPeak >= 1 ? 'Clipping' : (vm.audio.master * 100 | number: '1.0-0') + ' %'
+      }}</strong
+      ><input
+        id="master-volume"
+        aria-label="Gesamtlautstärke"
+        type="range"
+        min="0"
+        max="1"
+        step="0.01"
+        [(ngModel)]="vm.audio.master"
+        (input)="vm.settings(); workspace.refresh()"
+      />
+    </div>
+  </div>
+  @if (vm.audio.performanceMode) {
+    <div class="audio-route-row">
+      <div class="audio-device">
+        <label for="performance-output">Publikum</label>
+        <select
+          id="performance-output"
+          aria-label="Publikumsausgang"
+          [title]="vm.audio.performanceOutputLabel"
+          [disabled]="vm.audio.performanceRouteLocked || !vm.audio.performanceSupported"
+          [ngModel]="vm.audio.performanceOutputId"
+          (ngModelChange)="vm.audio.changePerformanceOutput($event)"
+        >
+          <option value="">Ausgang auswählen</option>
+          @if (
+            vm.audio.performanceOutputId && vm.audio.performanceOutputLabel === 'Nicht verfügbar'
+          ) {
+            <option [value]="vm.audio.performanceOutputId" disabled>Nicht verfügbar</option>
+          }
+          @for (d of vm.audio.outputs; track d.deviceId) {
+            <option [value]="d.deviceId" [disabled]="d.deviceId === vm.audio.outputId">
+              {{ d.label || 'Audioausgang' }}
+            </option>
+          }
+        </select>
+      </div>
+      <div class="routing-volume">
+        <label for="performance-volume">Lautstärke</label>
+        <strong [class.clipping]="vm.s.performancePeak >= 1">{{
+          vm.s.performancePeak >= 1
+            ? 'Clipping'
+            : (vm.audio.performanceMaster * 100 | number: '1.0-0') + ' %'
+        }}</strong>
+        <input
+          id="performance-volume"
+          aria-label="Publikumslautstärke"
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          [(ngModel)]="vm.audio.performanceMaster"
+          (input)="vm.audio.savePerformance()"
+        />
+      </div>
+    </div>
+    <div class="performance-mic-row">
+      <label class="check"
+        ><input
+          id="performance-mic"
+          type="checkbox"
+          role="switch"
+          [(ngModel)]="vm.audio.performanceMic"
+          (change)="vm.audio.savePerformance()"
+        />Live-Eingang ans Publikum</label
+      >
+      <input
+        id="performance-mic-volume"
+        aria-label="Live-Eingangslautstärke fürs Publikum"
+        type="range"
+        min="0"
+        max="1"
+        step="0.01"
+        [disabled]="!vm.audio.performanceMic"
+        [(ngModel)]="vm.audio.performanceMicVolume"
+        (input)="vm.audio.savePerformance()"
+      />
+    </div>
+    <div
+      class="performance-output-status"
+      role="status"
+      [class.clipping]="!!vm.audio.performanceError"
+    >
+      <span>{{
+        vm.audio.performanceError ||
+          (vm.audio.performanceReady
+            ? 'Publikum verbunden · ohne Metronom'
+            : 'Publikum nicht verbunden · Audio aktivieren')
+      }}</span>
+      @if (vm.audio.performanceError && vm.audio.ready) {
+        <button
+          [disabled]="vm.audio.performanceRouteLocked"
+          (click)="vm.audio.reconnectPerformance()"
+        >
+          Neu verbinden
+        </button>
+      }
+    </div>
+  }
 </div>
-<div class="routing-card monitor-routing">
-  <div class="routing-heading">
+<div class="audio-route-footer">
+  <div class="monitor-routing">
     <label class="check"
       ><input
         type="checkbox"
-        [disabled]="!vm.audio.ready || vm.s.calibrating || vm.audio.connecting"
+        role="switch"
+        [disabled]="vm.s.calibrating || vm.audio.connecting || vm.audio.discovering"
         [(ngModel)]="vm.audio.monitor"
-        (change)="vm.settings(); workspace.refresh()"
+        (change)="vm.toggleMonitor()"
       />Live-Mithören</label
     ><info-hint
       label="Info zum Audio-Mithören"
-      text="Spielt den aktuellen Eingang zusätzlich zu den Loops auf demselben Ausgang ab. Mit Kopfhörern verwenden, um Rückkopplung zu vermeiden. Wenn Du Dein Instrument direkt hörst, ausgeschaltet lassen. Korrektur verkürzt nicht die Live-Verzögerung."
-    />
-  </div>
-  <div class="routing-volume">
-    <label for="monitor-volume">Mithörlautstärke</label
-    ><strong>{{ vm.audio.monitorVolume * 100 | number: '1.0-0' }} %</strong
-    ><input
+      text="Spielt den Eingang zusätzlich zu den Loops ab. Mit Kopfhörern verwenden. Wenn Du Dein Instrument direkt hörst, ausgeschaltet lassen. Korrektur verkürzt nicht die Live-Verzögerung."
+    /><input
       id="monitor-volume"
       aria-label="Live-Mithörlautstärke"
+      [title]="(vm.audio.monitorVolume * 100 | number: '1.0-0') + ' %'"
       type="range"
       min="0"
       max="1"
       step="0.01"
-      [disabled]="!vm.audio.monitor || !vm.audio.ready || vm.s.calibrating"
+      [disabled]="!vm.audio.monitor || vm.s.calibrating"
       [(ngModel)]="vm.audio.monitorVolume"
       (input)="vm.settings(); workspace.refresh()"
     />
   </div>
-  <div class="routing-actions">
-    <div
-      class="audio-status"
-      role="status"
-      [attr.data-state]="vm.audio.error ? 'error' : vm.audio.ready ? 'ready' : 'idle'"
+  <div class="routing-calibration">
+    <span class="correction-value" [title]="vm.audio.correctionSource"
+      >{{ vm.audio.compensationMs | number: '1.0-1' }} ms</span
+    ><button
+      id="main-calibrate"
+      [disabled]="vm.routeLocked || vm.audio.discovering"
+      (click)="vm.openCalibration(); workspace.refresh()"
     >
-      <strong
-        ><i aria-hidden="true"></i
-        >{{
-          vm.s.calibrating
-            ? 'Kalibrierung läuft'
-            : vm.audio.connecting
-              ? 'Verbinden …'
-              : vm.audio.ready
-                ? 'Audio bereit'
-                : 'Eingang nicht aktiv'
-        }}</strong
-      >
-    </div>
-    <button
-      class="connect"
-      [disabled]="vm.audio.connecting || vm.s.calibrating"
-      (click)="vm.audio.rescan(); workspace.refresh()"
-    >
-      {{
-        vm.audio.ready
-          ? 'Geräte neu suchen'
-          : vm.audio.context
-            ? 'Audio fortsetzen'
-            : 'Audio freigeben'
-      }}
+      Kalibrieren
     </button>
   </div>
+  <button
+    class="connect"
+    [disabled]="vm.audio.connecting || vm.audio.discovering || vm.s.calibrating"
+    (click)="vm.audio.rescan(); workspace.refresh()"
+    [title]="
+      vm.audio.ready
+        ? 'Geräteliste aktualisieren'
+        : 'Audio für Pegelprüfung und Wiedergabe aktivieren'
+    "
+  >
+    {{ vm.audio.ready ? 'Geräte neu suchen' : 'Audio aktivieren' }}
+  </button>
 </div>

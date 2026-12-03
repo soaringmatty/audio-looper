@@ -1,4 +1,5 @@
 export const MAX_SECONDS: number;
+export function loopPosition(frame: number, start: number, length: number): number;
 export interface AudioTrackState {
   id: number;
   state: 'empty' | 'armed' | 'recording' | 'playing' | 'overdub';
@@ -20,6 +21,7 @@ export interface AudioTrackState {
 }
 export interface AudioState {
   frame: number;
+  paused: boolean;
   rate: number;
   selected: number;
   origin: number | null;
@@ -29,11 +31,13 @@ export interface AudioState {
   bpm: number;
   beats: number;
   denominator: number;
+  barDuration: number;
   busy: boolean;
   error: string;
   inputPeak: number;
   outputPeak: number;
   fxPeak: number;
+  performancePeak: number;
   calibrating: boolean;
   captureBusy: boolean;
   calibrationInfo: { method: string; elapsed: number; total: number; bar: number } | null;
@@ -48,8 +52,16 @@ export function measureLatency(
 export class PCMEngine {
   constructor(rate?: number);
   snapshot(): AudioState;
+  exportProject(): import('./audio-project.js').AudioProject['engine'];
+  importProject(project: import('./audio-project.js').AudioProject): void;
   command(command: any): void;
-  render(input: Float32Array[], output: Float32Array[], frame: number): void;
+  render(
+    input: Float32Array[],
+    output: Float32Array[],
+    frame: number,
+    audience?: Float32Array[],
+    recording?: Float32Array[],
+  ): void;
   tracks: any[];
   frame: number;
   reference: number;

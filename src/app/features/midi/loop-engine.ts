@@ -94,6 +94,9 @@ export class LoopEngine {
   get allMuted(): boolean {
     return this.tracks.every((t) => t.muted);
   }
+  get unmuteQueued(): boolean {
+    return this.tracks.some((t) => t.unmuteAt !== undefined);
+  }
   get paused(): boolean {
     return this.pausedAt !== null;
   }
@@ -142,9 +145,14 @@ export class LoopEngine {
     this.pause(at);
   }
   toggleAllMuted(now: number): void {
-    const muted = !this.allMuted;
+    // A second group action cancels remaining queues even if shorter loops
+    // (or empty tracks) have already become active.
+    if (this.allMuted && !this.unmuteQueued) {
+      for (const t of this.tracks) this.mute(t.id, now);
+      return;
+    }
     for (const t of this.tracks) {
-      t.muted = muted;
+      t.muted = true;
       t.unmuteAt = undefined;
       this.invalidateTrack(t.id, now);
     }

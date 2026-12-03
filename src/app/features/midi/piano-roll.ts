@@ -648,6 +648,7 @@ export class PianoRoll implements OnDestroy {
   key(event: KeyboardEvent): void {
     event.stopPropagation();
     if ((event.target as HTMLElement).closest('.roll-help')) return;
+    if (this.workspace.sessionKey(event)) return;
     if (event.key !== 'Escape' && (event.target as HTMLElement).closest('input,select,textarea'))
       return;
     if (event.key === 'Escape') {

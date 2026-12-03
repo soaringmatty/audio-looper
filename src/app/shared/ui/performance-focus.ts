@@ -1,4 +1,4 @@
-import { Directive, ElementRef, inject } from '@angular/core';
+import { afterEveryRender, Directive, ElementRef, inject } from '@angular/core';
 
 export function focusPerformance(): void {
   queueMicrotask(() =>
@@ -21,6 +21,17 @@ export function focusPerformance(): void {
 })
 export class PerformanceFocus {
   private readonly root = inject<ElementRef<HTMLElement>>(ElementRef);
+  // Dialog roots become non-inert only after Angular renders their close state.
+  // Recover focus here for both modes, never on unrelated renders or field edits.
+  constructor() {
+    let wasInert = false;
+    afterEveryRender(() => {
+      const root = this.root.nativeElement;
+      const inert = root.hasAttribute('inert');
+      if (wasInert && !inert) root.focus({ preventScroll: true });
+      wasInert = inert;
+    });
+  }
   private pointerControl?: HTMLElement;
   private pointerValue?: string;
   pointer(event: PointerEvent): void {

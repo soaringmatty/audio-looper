@@ -589,6 +589,32 @@ export class MidiWorkspace implements OnDestroy {
       if (!e.repeat) this.trigger(e.code === 'Space' ? this.engine.selected : id);
     }
   }
+  sessionKey(e: KeyboardEvent): boolean {
+    // Opt-in MIDI commands: the shared parser is also used by Audio.
+    if (
+      e.defaultPrevented ||
+      e.repeat ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      this.resetOpen ||
+      this.pendingProject ||
+      this.projectBusy ||
+      this.settingsOpen ||
+      this.timingOpen ||
+      (e.target as HTMLElement).closest(
+        'input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role="combobox"],[role="listbox"],[role="slider"],[role="menu"],[role="tablist"],.roll-help',
+      )
+    )
+      return false;
+    const allMute = e.code === 'KeyA' && e.shiftKey;
+    const pause = !e.shiftKey && (e.code === 'KeyP' || e.code === 'Pause');
+    if (!allMute && !pause) return false;
+    e.preventDefault();
+    if (allMute) this.toggleAllMuted();
+    else void this.togglePause();
+    return true;
+  }
   key = (e: KeyboardEvent): void => {
     // Performance keys are not focus navigation. Only Tab may expose the
     // outline around the whole piano; playing or selecting tracks must not.
@@ -608,6 +634,7 @@ export class MidiWorkspace implements OnDestroy {
       if (e.key === 'Tab') this.trapTab(e);
       return;
     }
+    if (this.sessionKey(e)) return;
     if (this.workspaceView === 'editor' && !this.timingOpen) {
       // Editor commands are local. Never interpret Delete as clearing a track,
       // or a piano-roll key press as a new live note / recording shortcut.

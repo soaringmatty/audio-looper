@@ -5,12 +5,28 @@ class PCMLooperProcessor extends AudioWorkletProcessor {
     this.engine = new PCMEngine(sampleRate);
     this.nextReport = 0;
     this.port.onmessage = ({ data }) => {
-      this.engine.command(data);
+      if (data.type === 'exportProject') {
+        try {
+          const engine = this.engine.exportProject();
+          this.port.postMessage(
+            { type: 'project', request: data.request, engine },
+            engine.tracks.flatMap((t) => t.buffer.map((c) => c.buffer)),
+          );
+        } catch (e) {
+          this.port.postMessage({ type: 'project', request: data.request, error: e.message });
+        }
+        return;
+      }
+      try {
+        this.engine.command(data);
+      } catch (e) {
+        this.engine.error = e.message;
+      }
       this.port.postMessage({ type: 'state', state: this.engine.snapshot(), ack: data.ack });
     };
   }
   process(inputs, outputs) {
-    this.engine.render(inputs[0] ?? [], outputs[0], currentFrame);
+    this.engine.render(inputs[0] ?? [], outputs[0], currentFrame, outputs[1], outputs[2]);
     const c = this.engine.calibration;
     if (c?.done) {
       this.engine.calibration = null;

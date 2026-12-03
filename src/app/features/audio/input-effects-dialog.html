@@ -1,6 +1,6 @@
 @let vm = workspace.view();
 <div class="settings-heading">
-  <h2 id="input-fx-title">Input FX · Spur {{ vm.selected + 1 }}</h2>
+  <h2 id="input-fx-title">Effekteinstellungen</h2>
   <button
     id="close-input-fx"
     aria-label="Effekt-Details schließen"
@@ -22,19 +22,102 @@
     </select></label
   >
   <p>{{ vm.fxDescription }}</p>
+  <div class="calibration-actions">
+    <button
+      id="fx-test"
+      type="button"
+      [disabled]="vm.fxTestBusy || vm.fxLocked"
+      [attr.aria-pressed]="vm.audio.monitor"
+      (click)="vm.toggleFxTest(); workspace.refresh()"
+    >
+      {{ vm.fxTestBusy ? 'Audio vorbereiten …' : vm.audio.monitor ? 'Mithören beenden' : 'Testen' }}
+    </button>
+  </div>
+  <p class="settings-note">
+    Testen schaltet nur das lokale Live-Mithören um. Kopfhörer verwenden. Beim Schließen wird der
+    vorherige sichere Mithörzustand wiederhergestellt. Keine Aufnahme oder Transportänderung.
+    Effektänderungen wirken weiterhin auf neue Aufnahmen und den Publikumseingang.
+  </p>
   @if (vm.audio.inputFx.preset !== 'clean') {
-    <label for="fx-tone"
-      >{{ vm.toneLabel
-      }}<input
-        id="fx-tone"
-        [attr.aria-label]="vm.toneLabel"
+    <label for="fx-amount"
+      >{{
+        vm.audio.inputFx.preset === 'bass'
+          ? 'Bass-Anteil'
+          : vm.audio.inputFx.preset === 'tune'
+            ? 'Effektanteil · für HardTune 100 %'
+            : 'Intensität'
+      }}
+      <span>{{ vm.audio.inputFx.amount * 100 | number: '1.0-0' }} %</span>
+      <input
+        id="fx-amount"
+        aria-label="Effekt-Intensität"
         type="range"
         min="0"
         max="1"
         step="0.01"
-        [ngModel]="vm.audio.inputFx.tone"
-        (ngModelChange)="vm.audio.updateInputFx({ tone: +$event }); workspace.refresh()"
-    /></label>
+        [ngModel]="vm.audio.inputFx.amount"
+        (ngModelChange)="vm.audio.updateInputFx({ amount: +$event }); workspace.refresh()"
+      />
+    </label>
+    @if (vm.audio.inputFx.preset !== 'tune') {
+      <label for="fx-tone"
+        >{{ vm.toneLabel
+        }}<input
+          id="fx-tone"
+          [attr.aria-label]="vm.toneLabel"
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          [ngModel]="vm.audio.inputFx.tone"
+          (ngModelChange)="vm.audio.updateInputFx({ tone: +$event }); workspace.refresh()"
+      /></label>
+    }
+  }
+  @if (vm.audio.inputFx.preset === 'tune') {
+    <label for="fx-tune-key"
+      >Grundton<select
+        id="fx-tune-key"
+        [disabled]="vm.audio.inputFx.tuneScale === 'chromatic'"
+        [ngModel]="vm.audio.inputFx.tuneKey"
+        (ngModelChange)="vm.audio.updateInputFx({ tuneKey: +$event }); workspace.refresh()"
+      >
+        @for (key of vm.tuneKeys; track $index) {
+          <option [ngValue]="$index">{{ key }}</option>
+        }
+      </select></label
+    >
+    <label for="fx-tune-scale"
+      >Skala<select
+        id="fx-tune-scale"
+        [ngModel]="vm.audio.inputFx.tuneScale"
+        (ngModelChange)="vm.audio.updateInputFx({ tuneScale: $event }); workspace.refresh()"
+      >
+        <option value="major">Dur</option>
+        <option value="minor">Moll (natürlich)</option>
+        <option value="chromatic">Chromatisch · alle Halbtöne</option>
+      </select></label
+    >
+    <label for="fx-tune-speed"
+      >Retune Speed · 0 = hart einrasten
+      <span>{{ vm.audio.inputFx.tuneRetuneMs | number: '1.0-0' }} ms</span>
+      <input
+        id="fx-tune-speed"
+        aria-label="Retune Speed"
+        type="range"
+        min="0"
+        max="50"
+        step="1"
+        [ngModel]="vm.audio.inputFx.tuneRetuneMs"
+        (ngModelChange)="vm.audio.updateInputFx({ tuneRetuneMs: +$event }); workspace.refresh()"
+      />
+    </label>
+    <p class="settings-note">
+      Start: 100 % Effektanteil, 0 ms Retune Speed, Grundton/Skala passend zur Musik. Ohne
+      Begleitung C-Dur ausprobieren und mit der Stimme langsam auf- und abgleiten. Retune Speed ist
+      die Korrekturgeschwindigkeit, nicht die Gesamtlatenz. Sprechlaute ohne erkennbare Tonhöhe
+      bleiben unbearbeitet; kein Vocoder oder Harmonizer.
+    </p>
   }
   @if (vm.audio.inputFx.preset === 'space') {
     <label for="fx-room"
@@ -95,6 +178,13 @@
     Der bearbeitete Eingang wird dauerhaft in neue Aufnahmen und Overdubs geschrieben. Ein späterer
     Presetwechsel entfernt keine bereits aufgenommenen Effekte. Kein Effekt gibt nur den aktuellen
     Eingang unbearbeitet wieder.
+  </p>
+  <p class="settings-note">
+    Chorus ergänzt um 7–19 ms verzögerte Stimmen. HardTune ist ein experimenteller Effekt für
+    einstimmige Stimme mit Tonartwahl, ohne Formanterhalt. Der Effektanteil nutzt 4–24 ms
+    Audiopuffer; die Erkennung braucht bei 44,1/48 kHz ca. 36–43 ms vergangenes Signal (70–1000 Hz).
+    Keine garantierte Geräte-/Gesamtlatenz und keine zusätzliche Verzögerung aller Loops oder des
+    trockenen Eingangs. Nicht für Akkorde oder zuverlässige Drum-Erkennung.
   </p>
   <p class="settings-note">
     Hall-/Echo-Fahnen nur so lange aufnehmen, wie die Aufnahme läuft. Am Loop-Ende ausreichend Platz

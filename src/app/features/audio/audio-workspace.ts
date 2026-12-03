@@ -3,9 +3,17 @@ import { audibleNow } from '../../shared/audio-presentation';
 import { Injectable, OnDestroy, signal, computed } from '@angular/core';
 
 import { AudioSession } from './audio-session';
-import { AudioTrackState } from '../../../../public/audio/pcm-engine.js';
+import {
+  AudioProject,
+  MAX_PROJECT_BYTES,
+  encodeAudioProject,
+  decodeAudioProject,
+} from '../../../../public/audio/audio-project.js';
+import { downloadAudioFile, resampleAudioProject } from './audio-project';
+import { AudioTrackState, loopPosition } from '../../../../public/audio/pcm-engine.js';
 
 import { shortcut } from '../../shared/shortcuts';
+import { FX_GROUPS, FX_KEYS, FX_KEY_LABELS, inputFxShortcut } from './audio-fx-controls';
 
 import {
   readRecordBars,
@@ -40,11 +48,165 @@ export class AudioWorkspace implements OnDestroy {
   resetOpen = false;
   settingsTab = 'audio';
   working = false;
+  pendingProject: AudioProject | null = null;
+  get projectLocked(): boolean {
+    return (
+      this.working ||
+      this.audio.recording.active ||
+      this.audio.recording.stopping ||
+      this.audio.connecting ||
+      this.calibrationOpen ||
+      this.s.captureBusy ||
+      this.s.tracks.some((t) => t.unmuteAt !== undefined) ||
+      (this.s.busy && !this.s.paused)
+    );
+  }
+  async saveProject(): Promise<void> {
+    if (this.projectLocked) return;
+    this.working = true;
+    this.refresh();
+    try {
+      const engine = await this.audio.exportProjectEngine();
+      const [beats, denominator] = this.signature.split('/').map(Number);
+      if (!this.audio.node)
+        Object.assign(engine, { bpm: this.bpm, beats, denominator, selected: this.selected });
+      const project: AudioProject = {
+        version: 1,
+        engine,
+        ui: {
+          master: this.audio.master,
+          monitorVolume: this.audio.monitorVolume,
+          metroVolume: this.metroVolume,
+          afterRecord: this.afterRecord,
+          unmuteMode: this.unmuteMode,
+          commonRing: this.commonRing,
+          recordBars: this.recordBars,
+          inputFx: this.audio.inputFx,
+        },
+      };
+      downloadAudioFile(encodeAudioProject(project), 'Audio-Looper.audioloop');
+    } catch (e) {
+      this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+  async togglePerformanceRecording(): Promise<void> {
+    if (this.audio.recording.active) {
+      await this.audio.recording.stop();
+      this.refresh();
+      return;
+    }
+    if (
+      this.working ||
+      this.calibrationOpen ||
+      this.audio.calibrationActive ||
+      this.audio.recording.stopping
+    )
+      return;
+    this.working = true;
+    this.refresh();
+    try {
+      await this.audio.initialize(!this.audio.performanceMic, false);
+      this.settings();
+      this.audio.recording.start(this.audio.context!, this.audio.node!);
+    } catch (e) {
+      this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+  savePerformanceRecording(): void {
+    const blob = this.audio.recording.blob;
+    if (!blob) return;
+    const extension = blob.type.includes('ogg')
+      ? 'ogg'
+      : blob.type.includes('mp4')
+        ? 'm4a'
+        : 'webm';
+    downloadAudioFile(blob, `Audio-Performance.${extension}`);
+  }
+  async chooseProject(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement,
+      file = input.files?.[0];
+    input.value = '';
+    if (!file || this.projectLocked) return;
+    this.working = true;
+    this.refresh();
+    try {
+      if (file.size > MAX_PROJECT_BYTES) throw Error('Audio-Projekt ist größer als 512 MiB.');
+      this.pendingProject = decodeAudioProject(await file.arrayBuffer());
+    } catch (e) {
+      this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+  async confirmLoadProject(): Promise<void> {
+    const p = this.pendingProject;
+    if (!p || this.projectLocked) return;
+    this.pendingProject = null;
+    this.working = true;
+    this.refresh();
+    try {
+      // Create output engine without microphone or audience start; preserve old PCM until commit.
+      await this.audio.initialize(true);
+      await resampleAudioProject(p, this.audio.context!.sampleRate);
+      await this.audio.loadProject(p);
+      const u = p.ui;
+      this.bpm = p.engine.bpm;
+      this.signature = `${p.engine.beats}/${p.engine.denominator}`;
+      this.selected = p.engine.selected;
+      this.audio.master = u.master;
+      this.audio.monitorVolume = u.monitorVolume;
+      this.metroVolume = u.metroVolume;
+      this.afterRecord = u.afterRecord;
+      this.unmuteMode = u.unmuteMode;
+      this.commonRing = u.commonRing;
+      this.recordBars = u.recordBars.slice();
+      this.audio.updateInputFx(u.inputFx);
+      this.settings();
+      saveRecordBars('audio', this.recordBars);
+    } catch (e) {
+      this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      this.working = false;
+      this.refresh();
+      focusPerformance();
+    }
+  }
   calibrationOpen = false;
   calibrationReady = false;
   private calibrationFocus?: HTMLElement;
   fxDetailsOpen = false;
   fxPresets = INPUT_FX_PRESETS;
+  readonly tuneKeys = [
+    'C',
+    'C♯ / D♭',
+    'D',
+    'D♯ / E♭',
+    'E',
+    'F',
+    'F♯ / G♭',
+    'G',
+    'G♯ / A♭',
+    'A',
+    'B♭ / A♯',
+    'H / B',
+  ];
+  readonly fxGroups = FX_GROUPS.map((group) => ({
+    label: group.label,
+    presets: group.ids.map((id) => INPUT_FX_PRESETS.find((p) => p.id === id)!),
+  }));
+  readonly fxKeyLabels = FX_KEY_LABELS;
+  fxTestBusy = false;
+  private fxPreviewRun = 0;
+  private fxMonitorBefore = false;
+  private fxMonitorEpoch = 0;
+  private fxMonitorTouched = false;
   private fxFocus?: HTMLElement;
   selected = 0;
   bpm = 120;
@@ -91,7 +253,9 @@ export class AudioWorkspace implements OnDestroy {
       this.refresh();
     };
     window.addEventListener('pagehide', this.pagehide);
+    window.addEventListener('beforeunload', this.beforeUnload);
     document.addEventListener('visibilitychange', this.visibility);
+    void this.audio.requestDeviceAccess();
   }
   get s() {
     return this.audio.state;
@@ -126,10 +290,15 @@ export class AudioWorkspace implements OnDestroy {
     return {
       clean: '',
       bass: 'Bass: rund ↔ präsent',
-      punch: 'Präsenz: tief ↔ hoch',
-      telephone: 'Telefon: dunkel ↔ hell',
       space: 'Hall: dunkel ↔ hell',
       echo: 'Wiederholungen: dunkel ↔ hell',
+      kick: 'Kick: tief ↔ präsent',
+      snare: 'Snare: dunkel ↔ knackig',
+      hihat: 'Hi-Hat: weich ↔ hell',
+      crunch: 'Auflösung: grob ↔ fein',
+      robot: 'Robot-Frequenz: tief ↔ hoch',
+      chorus: 'Chorus: langsam ↔ schnell',
+      tune: 'Tonhöhenkorrektur: weich ↔ hart',
     }[this.audio.inputFx.preset];
   }
   get echoSynced() {
@@ -145,16 +314,53 @@ export class AudioWorkspace implements OnDestroy {
     return this.echoSynced ? (60000 / this.s.bpm) * factor : this.audio.inputFx.echoMs;
   }
   preset(preset: InputFxPreset): void {
+    if (this.fxLocked) return;
     this.audio.updateInputFx({ preset });
   }
   openFx(): void {
+    if (this.fxLocked || this.fxDetailsOpen) return;
+    this.fxPreviewRun++;
+    this.fxMonitorBefore = this.audio.monitor;
+    this.fxMonitorEpoch = this.audio.monitorSafetyEpoch;
+    this.fxMonitorTouched = false;
     this.fxFocus = document.activeElement as HTMLElement;
     this.fxDetailsOpen = true;
     setTimeout(() => document.getElementById('close-input-fx')?.focus());
   }
   closeFx(): void {
+    if (!this.fxDetailsOpen) return;
+    this.fxPreviewRun++;
+    if (this.fxMonitorTouched) {
+      this.audio.monitor =
+        this.fxMonitorBefore &&
+        this.fxMonitorEpoch === this.audio.monitorSafetyEpoch &&
+        this.audio.ready &&
+        !document.hidden;
+      this.audio.config({ monitor: this.audio.monitor });
+    }
+    this.fxTestBusy = false;
     this.fxDetailsOpen = false;
     focusPerformance();
+  }
+  async toggleFxTest(): Promise<void> {
+    if (!this.fxDetailsOpen || this.fxTestBusy || this.fxLocked) return;
+    const run = this.fxPreviewRun,
+      enabled = !this.audio.monitor;
+    this.fxTestBusy = true;
+    this.fxMonitorTouched = true;
+    try {
+      if (enabled) await this.audio.initialize();
+      if (run !== this.fxPreviewRun || !this.fxDetailsOpen) return;
+      if (enabled && (!this.audio.ready || document.hidden))
+        throw Error('Audio zuerst aktivieren und im Vordergrund testen.');
+      this.audio.monitor = enabled;
+      this.audio.config({ monitor: enabled });
+    } catch (e) {
+      if (run === this.fxPreviewRun) this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      if (run === this.fxPreviewRun) this.fxTestBusy = false;
+      this.refresh();
+    }
   }
   get tempoBpm() {
     const [b, d] = this.tempoSignature.split('/').map(Number);
@@ -225,10 +431,74 @@ export class AudioWorkspace implements OnDestroy {
       await this.audio.send({
         type,
         id,
-        ...(type === 'mute' ? { unmuteMode: this.unmuteMode } : {}),
+        ...(['mute', 'allMute'].includes(type) ? { unmuteMode: this.unmuteMode } : {}),
       });
     } catch (e) {
       this.audio.error = String(e);
+    }
+    this.refresh();
+  }
+  get allMuted(): boolean {
+    return this.s.tracks.every((t) => t.muted);
+  }
+  get unmuteQueued(): boolean {
+    return this.s.tracks.some((t) => t.unmuteAt !== undefined);
+  }
+  get transportLocked(): boolean {
+    return this.working || this.audio.connecting || this.audio.discovering || this.calibrationOpen;
+  }
+  async togglePause(): Promise<void> {
+    if (this.transportLocked) return;
+    this.working = true;
+    try {
+      const activate = !this.audio.playbackReady;
+      await this.audio.initialize(!!this.audio.node && !this.audio.stream?.active);
+      this.settings();
+      await this.audio.send({ type: activate || this.s.paused ? 'resume' : 'pause' });
+    } catch (e) {
+      this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+  async stopTransport(): Promise<void> {
+    if (this.transportLocked || !this.audio.node) return;
+    this.working = true;
+    try {
+      await this.audio.initialize();
+      await this.audio.send({ type: 'stop' });
+    } catch (e) {
+      this.audio.error = String((e as Error).message ?? e);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+  async toggleAllMuted(): Promise<void> {
+    if (this.transportLocked) return;
+    if (!this.audio.node) {
+      const mute = this.unmuteQueued || !this.allMuted;
+      this.s.tracks.forEach((t) => {
+        t.muted = mute;
+        t.unmuteAt = undefined;
+      });
+      this.refresh();
+    } else await this.command('allMute');
+  }
+  async toggleMonitor(): Promise<void> {
+    try {
+      if (this.audio.monitor && !this.audio.ready) {
+        // Open the requested output before sending live input to it.
+        this.audio.monitor = false;
+        await this.audio.initialize();
+        if (!this.audio.ready) throw Error('Audio zuerst aktivieren.');
+        this.audio.monitor = true;
+      }
+      this.settings();
+    } catch (e) {
+      this.audio.monitor = false;
+      this.audio.error = String((e as Error).message ?? e);
     }
     this.refresh();
   }
@@ -243,8 +513,8 @@ export class AudioWorkspace implements OnDestroy {
     try {
       for (const t of this.s.tracks) {
         if (t.state !== 'empty') await this.audio.send({ type: 'clear', id: t.id });
-        if (this.audio.node) await this.audio.send({ type: 'volume', id: t.id, value: 0.8 });
-        t.volume = 0.8;
+        if (this.audio.node) await this.audio.send({ type: 'volume', id: t.id, value: 1 });
+        t.volume = 1;
       }
       this.recordBars.fill(null);
       saveRecordBars('audio', this.recordBars);
@@ -335,6 +605,9 @@ export class AudioWorkspace implements OnDestroy {
         : ''
       : formatBarCount(t.length, t.barDuration);
   }
+  unmuteRemaining(t: AudioTrackState): number {
+    return Math.max(0, ((t.unmuteAt ?? this.s.frame) - this.s.frame) / this.s.rate);
+  }
   autoRemaining(t: AudioTrackState): number {
     return Math.max(0, ((t.autoEnd ?? this.s.frame) - this.s.frame) / this.s.rate);
   }
@@ -379,19 +652,18 @@ export class AudioWorkspace implements OnDestroy {
   }
   progress(t: AudioTrackState): number {
     const now = performance.now();
-    const frame = Math.max(
-      t.start,
-      this.s.frame - ((now - audibleNow(this.audio.context, now)) * this.s.rate) / 1000,
-    );
+    const frame =
+      this.s.frame -
+      (this.s.paused ? 0 : ((now - audibleNow(this.audio.context, now)) * this.s.rate) / 1000);
     if (t.state === 'recording' && t.autoEnd !== undefined)
       return Math.max(0, Math.min(100, ((frame - t.start) / (t.autoEnd - t.start)) * 100));
     const len = this.commonRing
       ? this.s.mode === 'tempo'
-        ? (((this.s.rate * 60) / this.s.bpm) * this.s.beats * 4) / this.s.denominator
+        ? this.s.barDuration
         : this.s.reference
       : t.length;
     const start = this.commonRing ? (this.s.origin ?? t.start) : t.start;
-    return len ? (((((frame - start) % len) + len) % len) / len) * 100 : 0;
+    return len ? (loopPosition(frame, start, len) / len) * 100 : 0;
   }
   duration(t: AudioTrackState): string {
     const frames = t.length || (t.state === 'recording' ? this.s.frame - t.start : 0);
@@ -414,9 +686,11 @@ export class AudioWorkspace implements OnDestroy {
     return value > 0 ? `${Math.max(-60, 20 * Math.log10(value)).toFixed(0)} dBFS` : '−∞ dBFS';
   }
   resetVolume(t: AudioTrackState): void {
-    this.volume(t, 0.8);
+    this.volume(t, 1);
   }
   volume(t: AudioTrackState, value: number): void {
+    if (!Number.isFinite(+value)) return;
+    value = Math.max(0, Math.min(1.5, +value));
     if (!this.audio.node) {
       t.volume = +value;
       this.refresh();
@@ -502,13 +776,14 @@ export class AudioWorkspace implements OnDestroy {
       !this.settingsOpen &&
       !this.calibrationOpen &&
       !this.fxDetailsOpen &&
-      !this.resetOpen
+      !this.resetOpen &&
+      !this.pendingProject
     )
       void this.trigger(this.selected);
     this.pedalDown = down;
   };
   key = (e: KeyboardEvent): void => {
-    if (this.resetOpen) return;
+    if (this.working || this.resetOpen || this.pendingProject) return;
     if (
       e.key === 'Escape' &&
       this.tempoOpen &&
@@ -534,8 +809,10 @@ export class AudioWorkspace implements OnDestroy {
             ? '.calibration-panel'
             : '.settings-panel';
         const items = [
-          ...document.querySelectorAll<HTMLElement>(`${root} button,${root} input,${root} select`),
-        ].filter((el) => !(el as HTMLInputElement).disabled);
+          ...document.querySelectorAll<HTMLElement>(
+            `${root} button,${root} input,${root} select,${root} summary,${root} a[href]`,
+          ),
+        ].filter((el) => !(el as HTMLInputElement).disabled && el.getClientRects().length > 0);
         const i = items.indexOf(document.activeElement as HTMLElement);
         if (e.shiftKey && i <= 0) {
           e.preventDefault();
@@ -548,6 +825,36 @@ export class AudioWorkspace implements OnDestroy {
       return;
     }
     const target = e.target as HTMLElement;
+    if (Object.hasOwn(FX_KEYS, e.code)) {
+      const preset = inputFxShortcut(
+        e,
+        !!target.closest('input,select,textarea,[contenteditable="true"],[role="dialog"]'),
+      );
+      if (preset && !this.fxLocked) {
+        e.preventDefault();
+        this.preset(preset);
+      }
+      // Audio Numpad never falls through to shared track selection/mute, even when blocked.
+      return;
+    }
+    if (
+      !e.repeat &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !target.closest('input,select,textarea,[contenteditable="true"],[role="dialog"]')
+    ) {
+      if (!e.shiftKey && (e.code === 'KeyP' || e.code === 'Pause')) {
+        e.preventDefault();
+        void this.togglePause();
+        return;
+      }
+      if (e.shiftKey && e.code === 'KeyA') {
+        e.preventDefault();
+        void this.toggleAllMuted();
+        return;
+      }
+    }
     const action = shortcut(
       e,
       !!target.closest('input,select,textarea,[contenteditable="true"]'),
@@ -574,6 +881,7 @@ export class AudioWorkspace implements OnDestroy {
     this.pedalDown = false;
     if (document.hidden) {
       this.audio.monitor = false;
+      this.audio.monitorSafetyEpoch++;
       this.audio.config({ monitor: false });
       if (this.audio.calibrationActive)
         void this.audio.cancelCalibration(
@@ -584,9 +892,17 @@ export class AudioWorkspace implements OnDestroy {
   private pagehide = (): void => {
     this.audio.dispose();
   };
+  private beforeUnload = (event: BeforeUnloadEvent): void => {
+    if (this.audio.recording.active || this.audio.recording.stopping || this.audio.recording.blob) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  };
   ngOnDestroy(): void {
+    this.fxPreviewRun++;
     this.audio.dispose();
     window.removeEventListener('pagehide', this.pagehide);
+    window.removeEventListener('beforeunload', this.beforeUnload);
     document.removeEventListener('visibilitychange', this.visibility);
     for (const input of this.midiInputs) input.onmidimessage = null;
     if (this.midiAccess) this.midiAccess.onstatechange = null;

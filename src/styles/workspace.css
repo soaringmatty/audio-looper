@@ -329,8 +329,12 @@ nav {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: conic-gradient(var(--tone) var(--progress), #354358 0);
+  /* A zero-length conic segment can leave a bright seam at twelve o'clock. */
+  background: #354358;
   pointer-events: none;
+}
+.loop-button.has-progress::before {
+  background: conic-gradient(var(--tone) var(--progress), #354358 0);
 }
 .loop-button:hover:not(:disabled) {
   filter: none;

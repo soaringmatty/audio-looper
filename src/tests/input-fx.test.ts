@@ -17,7 +17,7 @@ function preset(id: string) {
   fx.set({ ...normalizeInputFx(), preset: id as any, amount: 1 });
   return fx;
 }
-it('sechs Presets: Clean/Bypass transparent, Bass/Telephone filtern sinnvoll, Punch begrenzt, Space/Echo erzeugen stabile Nachläufe', () => {
+it('elf Presets: Clean transparent, Bass gefiltert, Space/Echo erzeugen stabile Nachläufe', () => {
   const clean = preset('clean');
   clean.process(0.123, -0.25);
   expect([clean.left, clean.right]).toEqual([0.123, -0.25]);
@@ -26,8 +26,6 @@ it('sechs Presets: Clean/Bypass transparent, Bass/Telephone filtern sinnvoll, Pu
   for (let i = 0; i < 1000; i++) bypass.process(0.123, -0.25);
   expect([bypass.left, bypass.right]).toEqual([0.123, -0.25]);
   expect(signal(preset('bass'), 80)).toBeGreaterThan(signal(preset('bass'), 3000) * 3);
-  expect(signal(preset('telephone'), 1000)).toBeGreaterThan(signal(preset('telephone'), 60) * 10);
-  expect(signal(preset('punch'), 1000, 0.6)).toBeLessThan(signal(preset('clean'), 1000, 0.6));
   const echo = preset('echo');
   echo.set({ ...normalizeInputFx(), preset: 'echo', amount: 1, echoMs: 100, feedback: 0 });
   for (let i = 0; i < 1000; i++) echo.process(0, 0);
@@ -46,7 +44,7 @@ it('sechs Presets: Clean/Bypass transparent, Bass/Telephone filtern sinnvoll, Pu
     expect(Number.isFinite(space.left)).toBe(true);
   }
   expect(tail).toBeGreaterThan(0.0001);
-  expect(INPUT_FX_PRESETS).toHaveLength(6);
+  expect(INPUT_FX_PRESETS).toHaveLength(11);
 });
 it('derselbe bearbeitete Eingang wird gehört/aufgenommen; Presetwechsel verändern keinen Loop und Kalibrierung bleibt trocken', () => {
   const e = new PCMEngine(8000);
@@ -76,7 +74,7 @@ it('derselbe bearbeitete Eingang wird gehört/aufgenommen; Presetwechsel veränd
   const before = Array.from(e.tracks[0].buffer[0].slice(0, 1200)),
     origin = e.origin,
     start = e.tracks[0].start;
-  e.command({ type: 'inputFx', id: 0, fx: { preset: 'telephone', amount: 1 } });
+  e.command({ type: 'inputFx', id: 0, fx: { preset: 'chorus', amount: 1 } });
   e.render(
     [new Float32Array(37), new Float32Array(37)],
     [new Float32Array(37), new Float32Array(37)],
@@ -105,9 +103,9 @@ it('derselbe bearbeitete Eingang wird gehört/aufgenommen; Presetwechsel veränd
   isolated.command({ type: 'config', selected: 1 });
   const out = [new Float32Array(1000), new Float32Array(1000)];
   isolated.render([new Float32Array(1000)], out, 2000);
-  expect(Math.max(...out[0].map(Math.abs))).toBe(0);
+  expect(Math.max(...out[0].map(Math.abs))).toBeGreaterThan(0);
 });
-it('Preset/Intensität/Details/Bypass werden pro Spur gespeichert und nach Reload normalisiert wiederhergestellt', async () => {
+it('Preset/Intensität/Details werden global gespeichert und nach Reload normalisiert wiederhergestellt', async () => {
   const storage = new Map<string, string>();
   vi.stubGlobal('navigator', {
     mediaDevices: {
@@ -133,11 +131,11 @@ it('Preset/Intensität/Details/Bypass werden pro Spur gespeichert und nach Reloa
       bypass: true,
     });
     await s.selectTrack(0);
-    expect(s.inputFx.preset).toBe('bass');
+    expect(s.inputFx.preset).toBe('echo');
     s.dispose();
     s = new AudioSession();
     await s.refreshDevices();
-    expect(s.inputFx).toMatchObject({ preset: 'bass', amount: 0.8, tone: 0.2, bypass: false });
+    expect(s.inputFx).toMatchObject({ preset: 'echo', amount: 0.4, bypass: false });
     await s.selectTrack(1);
     expect(s.inputFx).toMatchObject({
       preset: 'echo',

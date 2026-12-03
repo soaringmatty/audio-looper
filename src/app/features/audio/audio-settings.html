@@ -34,17 +34,47 @@
 <div class="settings-content">
   @if (vm.settingsTab === 'audio') {
     <div class="setting-row">
+      <label class="check" for="performance-mode"
+        ><input
+          id="performance-mode"
+          type="checkbox"
+          role="switch"
+          [disabled]="
+            vm.audio.performanceRouteLocked ||
+            (!vm.audio.performanceSupported && !vm.audio.performanceMode)
+          "
+          [ngModel]="vm.audio.performanceMode"
+          (ngModelChange)="vm.audio.changePerformanceMode($event)"
+        />Performance-Modus</label
+      >
+      <info-hint
+        label="Info zum Performance-Modus"
+        text="Optional zwei Ausgänge: intern Loops und Metronom, fürs Publikum Loops und Live-Eingang mit FX. Publikums-Loops und Mitschnitt folgen um die Aufnahmekorrektur später; Live-Eingang und interner Ausgang bleiben unverändert. Das gleicht einen passenden konstanten Versatz aus, senkt aber keine Eingangslatenz. Publikum z. B. auf CABLE Input; in Discord CABLE Output wählen. Nach Schließen der App dort wieder Dein Mikrofon wählen. Kein zusätzlicher trockener Mikrofonweg über einen Mixer."
+      />
+      <span class="setting-hint">{{
+        vm.audio.performanceSupported
+          ? 'Getrennter Ausgang fürs Publikum'
+          : 'Getrennte Ausgänge werden von diesem Browser nicht unterstützt.'
+      }}</span>
+    </div>
+    <p class="settings-note">
+      Performance-/Mitschnitt-Loops: +{{ vm.audio.compensationMs | number: '1.0-1' }} ms
+      entsprechend der lokalen Aufnahmekorrektur. Auch Pause, Stop und Track-Mutes sind dort
+      entsprechend später hörbar. Zum Einstellen möglichst pausieren. Keine automatische
+      Mikrofon-Stummschaltung während Aufnahmen.
+    </p>
+    <div class="setting-row">
       <label for="unmute-mode-audio">Entmuten</label>
       <info-hint
         label="Info zum Entmuten"
-        text="Stummschalten wirkt sofort. Entmuten am nächsten eigenen Loop-Anfang kann durch erneutes Drücken abgebrochen werden. Shift+1–5 bedient den jeweiligen Track ohne Spurwechsel; Shift+M die ausgewählte Spur."
+        text="Stummschalten wirkt sofort. Entmuten erfolgt am nächsten gemeinsamen Taktanfang; ohne bestätigtes Taktraster am nächsten eigenen Loop-Anfang. Erneutes Drücken bricht die Vormerkung ab. Shift+1–5 bedient einzelne Tracks; Shift+M die ausgewählte Spur."
       />
       <select
         id="unmute-mode-audio"
         [(ngModel)]="vm.unmuteMode"
         (ngModelChange)="vm.savePreferences(); workspace.refresh()"
       >
-        <option value="cycle">Nächster Loop-Anfang</option>
+        <option value="cycle">Nächster Taktanfang</option>
         <option value="immediate">Sofort</option>
       </select>
     </div>
@@ -185,11 +215,19 @@
     </p>
   }
   @if (vm.settingsTab === 'help') {
+    <h3>Tastatur</h3>
+    <p>
+      <kbd>1–5</kbd> Spur wählen · <kbd>Space / Enter</kbd> Aufnahme / Overdub ·
+      <kbd>T</kbd> Metronom · <kbd>Shift+1–5</kbd> Spur stumm · <kbd>Shift+M</kbd> ausgewählte Spur
+      stumm · <kbd>Entf</kbd> Löschen · <kbd>P / Pause</kbd> Pause / Fortsetzen ·
+      <kbd>Shift+A</kbd> Alle stumm / aktiv
+    </p>
     <h3>Audio loopen</h3>
     <ul>
       <li>
-        Audio freigeben, Eingang und Ausgang wählen. Ein Instrument braucht einen echten
-        Audioeingang – MIDI allein überträgt keinen Klang.
+        Audio starten, Eingang und Ausgang wählen. Die erste Aufnahme startet Audio bei Bedarf
+        selbst. Ein Instrument braucht einen echten Audioeingang – MIDI allein überträgt keinen
+        Klang.
       </li>
       <li>
         Live-Mithören spielt Deinen Eingang auf demselben Ausgang wie die Loops ab. Mit Kopfhörern
@@ -218,6 +256,14 @@
         Bei 48 kHz maximal etwa 220 MiB PCM; mobile Geräte können früher an Grenzen kommen.
       </li>
     </ul>
+    <p>
+      Pause friert Loops, Aufnahme und Vormerkungen ein; Mithören bleibt unabhängig. Stop schließt
+      Takes ab, hebt Vormerkungen auf und pausiert am Session-Anfang, ohne Loops zu löschen.
+      Eingangseffekte gelten global und bleiben beim Spurwechsel erhalten. Im optionalen
+      Performance-Modus sendet der Publikumsausgang Loops und den Live-Eingang mit FX, unabhängig
+      vom lokalen Mithören und ohne Metronom. Pause/Stop stoppen nicht den Live-Eingang; dafür
+      „Live-Eingang ans Publikum“ ausschalten oder Discord muten.
+    </p>
     <h3>Latenz und Grenzen</h3>
     <ul>
       <li>

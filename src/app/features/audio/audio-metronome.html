@@ -1,52 +1,36 @@
 @let vm = workspace.view();
-<div class="performance-heading"><h2>Metronom</h2></div>
-<div class="metronome-controls">
+<div class="tool-heading">
+  <h2>
+    <svg
+      class="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m8 3-5 18h18L16 3Z M12 17l5-11M8 17h8" /></svg
+    >Metronom
+  </h2>
   <button
-    class="metro-button"
+    class="metro-switch"
+    role="switch"
+    [attr.aria-checked]="vm.s.metro"
+    aria-label="Metronom"
+    title="Metronom an/aus (T)"
     [disabled]="vm.s.calibrating || vm.working"
-    [class.active]="vm.s.metro"
-    [attr.aria-pressed]="vm.s.metro"
     (click)="vm.toggleMetro(); workspace.refresh()"
   >
-    {{ vm.s.metro ? 'An' : 'Aus' }} <kbd>T</kbd>
+    <span></span>
   </button>
-  <label class="inline-label"
-    ><input
-      aria-label="Tempo"
-      type="number"
-      min="30"
-      max="300"
-      [disabled]="vm.locked"
-      [(ngModel)]="vm.displayBpm"
-      (change)="vm.settings(); workspace.refresh()"
-    />BPM</label
-  >
-  <select
-    class="signature"
-    aria-label="Taktart"
-    [disabled]="vm.locked"
-    [ngModel]="vm.signature"
-    (ngModelChange)="vm.signature = $event; vm.settings(); workspace.refresh()"
-  >
-    <option>4/4</option>
-    <option>3/4</option>
-    <option>6/8</option>
-    <option>5/4</option>
-  </select>
-  <label class="metro-level"
-    >Lautstärke {{ vm.metroPercent }} %<input
-      class="metro-volume"
-      aria-label="Metronom-Lautstärke"
-      type="range"
-      min="0"
-      max="100"
-      step="1"
-      [(ngModel)]="vm.metroPercent"
-      (input)="vm.settings(); workspace.refresh()"
-  /></label>
 </div>
-<div class="tempo-slot">
-  @if (vm.candidates.length) {
+<div
+  class="tempo-control-slot"
+  [class.choosing]="vm.candidates.length && (vm.s.mode === 'free' || vm.tempoOpen)"
+>
+  @if (vm.candidates.length && (vm.s.mode === 'free' || vm.tempoOpen)) {
     <tempo-suggestion
       class="tempo-inline"
       [locked]="vm.tempoChoiceLocked"
@@ -54,5 +38,68 @@
       [index]="vm.tempoIndex"
       (choose)="vm.applyTempoChoice($event); workspace.refresh()"
     />
+  } @else {
+    <label class="tempo-field"
+      >Tempo
+      <div>
+        <input
+          aria-label="Tempo"
+          data-return-spinner-focus
+          type="number"
+          min="30"
+          max="300"
+          [disabled]="vm.locked"
+          [ngModel]="vm.displayBpm"
+          (change)="vm.displayBpm = +$any($event.target).value; vm.settings(); workspace.refresh()"
+        /><span>BPM</span>
+      </div></label
+    >
+    <label class="signature-field"
+      >Taktart<select
+        aria-label="Taktart"
+        [disabled]="vm.locked"
+        [ngModel]="vm.signature"
+        (ngModelChange)="vm.signature = $event; vm.settings(); workspace.refresh()"
+      >
+        <option>4/4</option>
+        <option>3/4</option>
+        <option>6/8</option>
+        <option>5/4</option>
+      </select></label
+    >
+    @if (vm.candidates.length && vm.s.mode !== 'free') {
+      <button
+        class="quiet-button redivide"
+        aria-label="Tempo-Einteilung ändern"
+        title="Tempo-Einteilung ändern"
+        (click)="vm.tempoOpen = true; workspace.refresh()"
+      >
+        ↻
+      </button>
+    }
   }
+</div>
+<div class="metro-secondary">
+  <label class="metro-level"
+    ><svg
+      class="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m11 5-6 4H2v6h3l6 4ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14" /></svg
+    ><input
+      aria-label="Metronom-Lautstärke"
+      type="range"
+      min="0"
+      max="100"
+      step="1"
+      [(ngModel)]="vm.metroPercent"
+      (input)="vm.settings(); workspace.refresh()"
+    /><span>{{ vm.metroPercent }} %</span></label
+  >
 </div>

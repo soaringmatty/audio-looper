@@ -3,7 +3,7 @@
   performanceFocus
   data-performance
   tabindex="-1"
-  class="workspace midi-workspace"
+  class="workspace midi-workspace looper-design"
   [class.with-piano]="vm.pianoVisible && vm.workspaceView === 'live'"
   [class.editor-view]="vm.workspaceView === 'editor'"
   [attr.inert]="vm.settingsOpen || vm.resetOpen || vm.pendingProject ? '' : null"
@@ -53,36 +53,9 @@
         <span class="section-caption">MIDI-Projekt</span>
       </div>
       <div class="session-files">
-        <button (click)="vm.exportProject()">
-          <svg
-            class="ui-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z" />
-            <path d="M7 3v6h10V3M7 21v-8h10v8" /></svg
-          >Speichern
-        </button>
+        <button (click)="vm.exportProject()"><app-project-file-icon kind="save" />Speichern</button>
         <button [disabled]="vm.projectBusy" (click)="projectFile.click()">
-          <svg
-            class="ui-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path
-              d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
-            /></svg
-          >Laden
+          <app-project-file-icon kind="load" />Laden
         </button>
         <div
           class="workspace-view-switch mode-switch segmented"
@@ -117,7 +90,8 @@
           class="transport-toggle transport-icon"
           [class.active]="vm.engine.paused"
           [attr.aria-label]="vm.engine.paused ? 'Fortsetzen' : 'Pause'"
-          [attr.title]="vm.engine.paused ? 'Fortsetzen' : 'Pause'"
+          [attr.title]="(vm.engine.paused ? 'Fortsetzen' : 'Pause') + ' (P / Pause)'"
+          aria-keyshortcuts="P Pause"
           (click)="vm.togglePause()"
         >
           @if (vm.engine.paused) {
@@ -171,6 +145,12 @@
           class="all-mute"
           [class.active]="vm.engine.allMuted"
           [attr.aria-pressed]="vm.engine.allMuted"
+          aria-keyshortcuts="Shift+A"
+          [attr.title]="
+            vm.engine.unmuteQueued
+              ? 'Entmuten abbrechen und alle stummschalten (Shift+A)'
+              : (vm.engine.allMuted ? 'Alle aktivieren' : 'Alle stummschalten') + ' (Shift+A)'
+          "
           (click)="vm.toggleAllMuted()"
         >
           <svg
@@ -184,7 +164,7 @@
             aria-hidden="true"
           >
             <path d="m11 5-6 4H2v6h3l6 4ZM16 9l6 6M22 9l-6 6" /></svg
-          >{{ vm.engine.allMuted ? 'Alle aktiv' : 'Alle stumm' }}
+          >{{ vm.engine.allMuted && !vm.engine.unmuteQueued ? 'Alle aktiv' : 'Alle stumm' }}
         </button>
         <button
           class="quiet-button reset-all-tracks"
@@ -242,13 +222,13 @@
 </main>
 
 @if (vm.timingOpen) {
-  <app-midi-timing-dialog class="midi-design-overlay" />
+  <app-midi-timing-dialog class="midi-design-overlay looper-design-overlay" />
 }
 
 @if (vm.settingsOpen) {
   <div class="settings-backdrop" (click)="vm.closeSettings(); workspace.refresh()"></div>
   <section
-    class="settings-panel panel midi-design-overlay"
+    class="settings-panel panel midi-design-overlay looper-design-overlay"
     role="dialog"
     aria-modal="true"
     aria-labelledby="settings-title"
@@ -258,7 +238,7 @@
 
 @if (vm.resetOpen) {
   <reset-confirmation
-    class="midi-design-overlay"
+    class="midi-design-overlay looper-design-overlay"
     [resetPianoRanges]="true"
     (confirmed)="vm.confirmResetAllTracks(); workspace.refresh()"
     (cancelled)="vm.resetOpen = false; workspace.refresh()"
@@ -267,7 +247,7 @@
 
 @if (vm.pendingProject) {
   <reset-confirmation
-    class="midi-design-overlay"
+    class="midi-design-overlay looper-design-overlay"
     title="MIDI-Projekt laden?"
     description="Die aktuellen Loops und laufende Aufnahmen werden ersetzt. Das geladene Projekt wartet pausiert auf Fortsetzen."
     actionLabel="Projekt laden"

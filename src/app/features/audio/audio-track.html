@@ -1,5 +1,6 @@
 @let vm = workspace.view();
 @let t = track();
+@let progress = vm.progress(t);
 @let fixedBars = vm.recordBars[t.id];
 <div class="track-heading">
   <button
@@ -7,8 +8,7 @@
     (click)="vm.select(t.id); workspace.refresh()"
     [attr.aria-pressed]="vm.selected === t.id"
   >
-    <span class="track-title">SPUR 0{{ t.id + 1 }}</span
-    ><kbd>{{ t.id + 1 }}</kbd>
+    <span class="track-title">Spur 0{{ t.id + 1 }}</span>
   </button>
 </div>
 <div class="dial-slot">
@@ -20,22 +20,33 @@
     [class.playing]="vm.target(t) === 'playing'"
     [class.overdub]="vm.target(t) === 'overdub'"
     [class.queued]="t.pending"
-    [style.--progress]="vm.progress(t) + '%'"
-    [attr.aria-label]="'Spur ' + (t.id + 1) + ': ' + vm.label(t)"
+    [class.has-progress]="progress > 0"
+    [style.--progress]="progress + '%'"
+    [attr.aria-label]="
+      'Spur ' +
+      (t.id + 1) +
+      ': ' +
+      vm.label(t) +
+      (t.pending ? ' · ' + vm.remaining(t).toFixed(1) + ' Sekunden' : '')
+    "
     (keydown)="vm.buttonKey($event, t.id); workspace.refresh()"
     (click)="vm.trigger(t.id); workspace.refresh()"
   >
     <span class="loop-inner"
-      ><span class="loop-icon">{{
-        t.state === 'empty' || t.state === 'armed'
-          ? '+'
-          : t.state === 'recording'
-            ? '●'
-            : t.state === 'overdub'
-              ? '⊕'
-              : '▶'
-      }}</span
+      ><span app-loop-state-icon [state]="t.state"></span
       ><span class="loop-label">{{ vm.label(t) }}</span>
+      @if (t.pending) {
+        <span class="queue-countdown"
+          >{{ t.pending.action === 'play' ? 'Ende' : 'Vorgemerkt' }} ·
+          {{ vm.remaining(t) | number: '1.1-1' }} s</span
+        >
+      }
+      @if (t.draining) {
+        <span class="queue-countdown" role="status">Nachlauf …</span>
+      }
+      @if (t.autoEnd !== undefined && t.state === 'recording') {
+        <span class="sr-only">{{ vm.hint(t) }}</span>
+      }
       @if (t.muted) {
         <span class="mute-indicator">STUMM</span>
       }
@@ -45,14 +56,6 @@
     </span>
   </button>
 </div>
-<div class="track-info">
-  <span class="pending" aria-live="polite">{{ vm.hint(t) }}</span>
-</div>
-<div class="audio-track-source">
-  <strong [title]="vm.audio.trackLabels[t.id]">{{
-    vm.audio.trackInputs[t.id] ? vm.audio.trackLabels[t.id] : ''
-  }}</strong>
-</div>
 <div class="track-values">
   <div class="volume">
     <label [for]="'audio-volume-' + t.id"
@@ -61,7 +64,7 @@
       [id]="'audio-volume-' + t.id"
       type="range"
       min="0"
-      max="1"
+      max="1.5"
       step="0.01"
       [ngModel]="t.volume"
       (ngModelChange)="vm.volume(t, $event); workspace.refresh()"
@@ -112,7 +115,14 @@
     [class.active]="t.muted"
     [class.unmute-queued]="t.unmuteAt !== undefined"
     [attr.aria-pressed]="t.muted"
-    [attr.aria-label]="'Spur ' + (t.id + 1) + ': Stumm ' + (t.muted ? 'an' : 'aus')"
+    [attr.aria-label]="
+      'Spur ' +
+      (t.id + 1) +
+      ': ' +
+      (t.unmuteAt !== undefined
+        ? 'Aktivierung am nächsten Loop-Anfang vorgemerkt; erneut drücken zum Abbrechen'
+        : 'Stumm ' + (t.muted ? 'an' : 'aus'))
+    "
     [title]="
       t.unmuteAt !== undefined
         ? 'Aktivierung vorgemerkt; erneut drücken zum Abbrechen'
@@ -120,13 +130,42 @@
     "
     (click)="vm.command('mute', t.id); workspace.refresh()"
   >
-    Stumm: {{ t.muted ? 'An' : 'Aus' }}</button
+    <svg
+      class="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m11 5-6 4H2v6h3l6 4ZM16 9l6 6M22 9l-6 6" />
+    </svg>
+    @if (t.unmuteAt !== undefined) {
+      <span class="unmute-countdown" aria-hidden="true"
+        >Aktiv in {{ vm.unmuteRemaining(t) | number: '1.1-1' }} s</span
+      >
+    } @else {
+      {{ t.muted ? 'Aktivieren' : 'Stumm' }}
+    }</button
   ><button
     class="delete"
     [disabled]="t.state === 'empty'"
     (click)="vm.command('clear', t.id); workspace.refresh()"
     [attr.aria-label]="'Audiospur ' + (t.id + 1) + ' löschen'"
   >
-    Löschen
+    <svg
+      class="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg
+    ><span>Löschen</span>
   </button>
 </div>

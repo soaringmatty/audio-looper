@@ -64,8 +64,13 @@ it('Octaver erzeugt tiefe Frequenzen bei 44,1/48 kHz; Original/Capture bleiben d
     'Bass',
     'Hall',
     'Echo',
-    'Telefon',
-    'Punch',
+    'Kick',
+    'Snare',
+    'Hi-Hat',
+    'Crunch',
+    'Robot',
+    'Chorus',
+    'Pitch Snap · Test',
   ]);
   expect(normalizeInputFx({ preset: 'bass', bypass: true }).bypass).toBe(false);
 });

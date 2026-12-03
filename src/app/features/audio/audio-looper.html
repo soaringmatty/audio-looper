@@ -3,8 +3,17 @@
   performanceFocus
   data-performance
   tabindex="-1"
-  class="workspace audio-workspace"
-  [attr.inert]="vm.settingsOpen || vm.calibrationOpen || vm.fxDetailsOpen ? '' : null"
+  class="workspace audio-workspace looper-design"
+  [attr.inert]="
+    vm.working ||
+    vm.settingsOpen ||
+    vm.calibrationOpen ||
+    vm.fxDetailsOpen ||
+    vm.resetOpen ||
+    vm.pendingProject
+      ? ''
+      : null
+  "
 >
   @if (vm.audio.error) {
     <aside class="performance-alert" role="alert">
@@ -17,25 +26,211 @@
   <header
     app-workspace-header
     mode="audio"
-    [busy]="vm.s.busy || vm.s.calibrating"
+    [busy]="
+      vm.s.busy ||
+      vm.s.calibrating ||
+      vm.audio.recording.active ||
+      vm.audio.recording.stopping ||
+      !!vm.audio.recording.blob
+    "
     (settingsRequested)="vm.openSettings(); workspace.refresh()"
   ></header>
-  <section
-    class="audio-routing panel"
-    aria-label="Audio Ein- und Ausgang"
-    app-audio-routing
-  ></section>
-  <div class="performance-cards">
+  <div class="setup-grid">
     <section
-      class="input-fx-bar panel effects-card"
-      aria-label="Eingangseffekte"
-      app-input-effects
+      class="audio-routing tool-card panel"
+      aria-label="Ein- und Ausgabe"
+      app-audio-routing
     ></section>
     <section
-      class="transport panel metronome-card"
+      class="metronome-card tool-card panel"
       aria-label="Metronom"
       app-audio-metronome
     ></section>
+    <section
+      class="input-fx-bar tool-card panel"
+      aria-label="Eingangseffekte"
+      app-input-effects
+    ></section>
+    <section class="session-card audio-session tool-card panel" aria-label="Audio-Session">
+      <div class="tool-heading">
+        <h2>Session</h2>
+        @if (vm.s.paused) {
+          <span class="section-caption">Pausiert</span>
+        }
+      </div>
+      <div class="session-files">
+        <button
+          [disabled]="vm.projectLocked"
+          title="Audio-Projekt speichern (pausiert, ohne Aufnahme/Nachlauf)"
+          (click)="vm.saveProject()"
+        >
+          <app-project-file-icon kind="save" />Speichern
+        </button>
+        <button [disabled]="vm.projectLocked" (click)="audioProjectFile.click()">
+          <app-project-file-icon kind="load" />Laden
+        </button>
+        <input
+          #audioProjectFile
+          type="file"
+          hidden
+          accept=".audioloop"
+          (change)="vm.chooseProject($event)"
+        />
+      </div>
+      <div class="session-transport" aria-label="Transport und Session-Aktionen">
+        <button
+          class="transport-toggle transport-icon"
+          [class.active]="vm.s.paused || !vm.audio.playbackReady"
+          [attr.aria-label]="vm.s.paused || !vm.audio.playbackReady ? 'Fortsetzen' : 'Pause'"
+          [attr.title]="
+            (vm.s.paused || !vm.audio.playbackReady ? 'Fortsetzen' : 'Pause') + ' (P / Pause)'
+          "
+          aria-keyshortcuts="P Pause"
+          [disabled]="vm.transportLocked"
+          (click)="vm.togglePause()"
+        >
+          @if (vm.s.paused || !vm.audio.playbackReady) {
+            <svg
+              class="ui-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m8 4 12 8-12 8Z" fill="currentColor" stroke="none" />
+            </svg>
+          } @else {
+            <svg
+              class="ui-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M8 5v14M16 5v14" stroke-width="4" />
+            </svg>
+          }
+        </button>
+        <button
+          class="transport-stop transport-icon"
+          aria-label="Stop – zum Start zurück"
+          title="Stop: pausieren und zum gemeinsamen Start zurück"
+          [disabled]="vm.transportLocked || !vm.audio.node"
+          (click)="vm.stopTransport()"
+        >
+          <svg
+            class="ui-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <button
+          class="all-mute"
+          [class.active]="vm.allMuted"
+          [attr.aria-pressed]="vm.allMuted"
+          aria-keyshortcuts="Shift+A"
+          [attr.title]="
+            vm.unmuteQueued
+              ? 'Entmuten abbrechen und alle stummschalten (Shift+A)'
+              : (vm.allMuted ? 'Alle aktivieren' : 'Alle stummschalten') + ' (Shift+A)'
+          "
+          [disabled]="vm.transportLocked"
+          (click)="vm.toggleAllMuted()"
+        >
+          <svg
+            class="ui-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m11 5-6 4H2v6h3l6 4ZM16 9l6 6M22 9l-6 6" /></svg
+          >{{ vm.allMuted && !vm.unmuteQueued ? 'Alle aktiv' : 'Alle stumm' }}
+        </button>
+      </div>
+      <div class="performance-recording">
+        <button
+          [class.active]="vm.audio.recording.active"
+          [attr.aria-pressed]="vm.audio.recording.active"
+          [disabled]="
+            vm.working ||
+            vm.calibrationOpen ||
+            vm.audio.recording.stopping ||
+            !!vm.audio.recording.blob ||
+            !vm.audio.recording.supported
+          "
+          (click)="vm.togglePerformanceRecording()"
+        >
+          {{ vm.audio.recording.active ? 'Mitschnitt stoppen' : 'Mitschnitt starten' }}
+        </button>
+        @if (vm.audio.recording.active || vm.audio.recording.stopping) {
+          <span role="status">{{
+            vm.audio.recording.stopping
+              ? 'Abschließen …'
+              : 'Aufnahme läuft · ' + vm.audio.recording.seconds + ' s'
+          }}</span>
+        }
+        @if (vm.audio.recording.blob) {
+          <button (click)="vm.savePerformanceRecording()">Audio speichern</button>
+          <button (click)="vm.audio.recording.discard()">Mitschnitt verwerfen</button>
+        }
+        <small>Performance-Mix · unabhängig von Loop-Pause/Stop · max. 30 min / 64 MiB</small>
+        @if (!vm.audio.recording.supported) {
+          <small role="status">Audio-Mitschnitt wird von diesem Browser nicht unterstützt.</small>
+        }
+        @if (vm.audio.recording.error) {
+          <small role="alert">{{ vm.audio.recording.error }}</small>
+        }
+      </div>
+      <div class="audio-reset-row">
+        <button
+          class="reset-all-tracks"
+          (click)="vm.resetAllTracks()"
+          title="Alle Tracks zurücksetzen"
+        >
+          <svg
+            class="ui-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
+          </svg>
+          Zurücksetzen
+        </button>
+      </div>
+    </section>
+  </div>
+  <div class="mobile-selector" aria-label="Spur wählen">
+    @for (t of vm.s.tracks; track t.id) {
+      <button
+        [class.active]="vm.selected === t.id"
+        [attr.aria-pressed]="vm.selected === t.id"
+        (click)="vm.select(t.id); workspace.refresh()"
+      >
+        {{ t.id + 1 }}
+      </button>
+    }
   </div>
   <section class="tracks" aria-label="Audio Loop-Spuren">
     @for (t of vm.s.tracks; track t.id) {
@@ -50,26 +245,11 @@
       ></article>
     }
   </section>
-  <footer>
-    <div class="shortcuts">
-      <span><kbd>1–5</kbd> Spur</span><span><kbd>Space / Enter</kbd> Aufnahme / Overdub</span
-      ><span><kbd>T</kbd> Metronom</span><span><kbd>Shift+1–5</kbd> Track stumm</span
-      ><span><kbd>Entf</kbd> Löschen</span>
-    </div>
-    <button class="reset-all-tracks" (click)="vm.resetAllTracks()">Alle Tracks zurücksetzen</button>
-  </footer>
-  <div class="mobile-selector" aria-label="Spur wählen">
-    @for (t of vm.s.tracks; track t.id) {
-      <button [class.active]="vm.selected === t.id" (click)="vm.select(t.id); workspace.refresh()">
-        Spur {{ t.id + 1 }}
-      </button>
-    }
-  </div>
 </main>
 @if (vm.fxDetailsOpen) {
   <div class="settings-backdrop" (click)="vm.closeFx(); workspace.refresh()"></div>
   <section
-    class="calibration-panel fx-detail-panel panel"
+    class="calibration-panel fx-detail-panel panel looper-design-overlay"
     role="dialog"
     aria-modal="true"
     aria-labelledby="input-fx-title"
@@ -79,7 +259,7 @@
 @if (vm.calibrationOpen) {
   <div class="settings-backdrop"></div>
   <section
-    class="calibration-panel panel"
+    class="calibration-panel panel looper-design-overlay"
     role="dialog"
     aria-modal="true"
     aria-labelledby="calibration-title"
@@ -89,7 +269,7 @@
 @if (vm.settingsOpen) {
   <div class="settings-backdrop" (click)="vm.closeSettings(); workspace.refresh()"></div>
   <section
-    class="settings-panel panel"
+    class="settings-panel panel looper-design-overlay"
     role="dialog"
     aria-modal="true"
     aria-labelledby="audio-settings-title"
@@ -99,7 +279,18 @@
 
 @if (vm.resetOpen) {
   <reset-confirmation
+    class="looper-design-overlay"
     (confirmed)="vm.confirmResetAllTracks(); workspace.refresh()"
     (cancelled)="vm.resetOpen = false; workspace.refresh()"
+  />
+}
+@if (vm.pendingProject) {
+  <reset-confirmation
+    class="looper-design-overlay"
+    title="Audio-Projekt laden?"
+    description="Die aktuelle Session wird ersetzt. Nicht gespeicherte Loops gehen verloren. Das Projekt startet pausiert, ohne Live-Mithören oder Publikumssendung."
+    actionLabel="Projekt laden"
+    (confirmed)="vm.confirmLoadProject()"
+    (cancelled)="vm.pendingProject = null; workspace.refresh()"
   />
 }

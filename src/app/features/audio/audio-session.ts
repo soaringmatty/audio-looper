@@ -5,6 +5,8 @@ import {
   AudioState,
 } from '../../../../public/audio/pcm-engine.js';
 import { analyzeTaps, TapResult } from '../../../../public/audio/tap-calibration.js';
+import { AudioProject } from '../../../../public/audio/audio-project.js';
+import { PerformanceRecording } from './performance-recording';
 import {
   normalizeInputFx,
   InputFxSettings,
@@ -25,6 +27,10 @@ export interface CalibrationView {
   suggested: number;
 }
 export class AudioSession {
+  readonly recording = new PerformanceRecording(
+    () => this.onChange(),
+    (values) => this.config(values),
+  );
   state: AudioState = new PCMEngine().snapshot();
   context?: AudioContext;
   node?: AudioWorkletNode;
@@ -50,40 +56,65 @@ export class AudioSession {
   status = 'Eingang freigeben, dann aufnehmen';
   error = '';
   monitor = false;
+  // Invalidates temporary monitor restoration after route/device/context safety shutdowns.
+  monitorSafetyEpoch = 0;
   monitorVolume = 0.7;
   master = 0.8;
+  performanceMode = false;
+  performanceOutputId = '';
+  performanceMaster = 0.8;
+  performanceMic = true;
+  performanceMicVolume = 0.7;
+  performanceReady = false;
+  performanceError = '';
+  private performanceDestination?: MediaStreamAudioDestinationNode;
+  private performanceAudio?: HTMLAudioElement;
   compensationMs = 0;
   correctionSource = 'Noch nicht ermittelt';
   correctionKind: CorrectionKind = 'estimate';
   actualSettings = '';
   connecting = false;
+  discovering = false;
+  private discovery?: Promise<void>;
+  private readonly suspendedWarning =
+    'Audio unterbrochen. Über „Audio aktivieren“ wieder freigeben.';
   calibrated = false;
   calibration: CalibrationView = { phase: 'idle', method: 'tap', message: '', suggested: 0 };
   onChange = () => {};
   private request = 0;
   private awaiting = new Map<number, (error?: string) => void>();
+  private projectRequests = new Map<number, (data: any) => void>();
   private calibrationRun = 0;
   private lastRate?: number;
   private preferenceNotice = '';
   private activeOutputId: string | null = null;
-  inputFxSettings: InputFxSettings[] = Array.from({ length: 5 }, () => normalizeInputFx());
-  private inputFxMemory: Partial<Record<InputFxPreset, InputFxSettings>>[] = Array.from(
-    { length: 5 },
-    () => ({}),
-  );
+  inputFx: InputFxSettings = normalizeInputFx();
+  private inputFxMemory: Partial<Record<InputFxPreset, InputFxSettings>> = {};
   constructor() {
     try {
-      const saved = JSON.parse(localStorage.getItem('audio-input-fx-v1') ?? 'null');
-      if (Array.isArray(saved)) {
-        this.inputFxSettings = Array.from({ length: 5 }, (_, i) => normalizeInputFx(saved[i]));
-        this.inputFxMemory = this.inputFxSettings.map((fx, i) => {
-          const memory: Partial<Record<InputFxPreset, InputFxSettings>> = {};
-          for (const { id } of INPUT_FX_PRESETS)
-            if (saved[i]?.presets?.[id])
-              memory[id] = normalizeInputFx({ ...saved[i].presets[id], preset: id });
-          memory[fx.preset] = fx;
-          return memory;
-        });
+      const global = JSON.parse(localStorage.getItem('audio-input-fx-v2') ?? 'null');
+      const legacy = global
+        ? null
+        : JSON.parse(localStorage.getItem('audio-input-fx-v1') ?? 'null');
+      const saved = global ?? (Array.isArray(legacy) ? legacy[0] : null);
+      if (saved) {
+        // Upgrade only the retired Pitch Snap settings; other presets keep their mix.
+        const restoreFx = (value: InputFxSettings) =>
+          normalizeInputFx(
+            value?.preset === 'tune' && !value.tuneScale
+              ? { ...value, amount: 1, tuneRetuneMs: 0, tuneKey: 0, tuneScale: 'major' }
+              : value,
+          );
+        this.inputFx = restoreFx(saved);
+        for (const { id } of INPUT_FX_PRESETS)
+          if (saved.presets?.[id])
+            this.inputFxMemory[id] = restoreFx({ ...saved.presets[id], preset: id });
+        this.inputFxMemory[this.inputFx.preset] = this.inputFx;
+        if (!global)
+          localStorage.setItem(
+            'audio-input-fx-v2',
+            JSON.stringify({ ...this.inputFx, presets: this.inputFxMemory }),
+          );
       }
     } catch {}
     try {
@@ -97,32 +128,36 @@ export class AudioSession {
       }
     } catch {}
     navigator.mediaDevices?.addEventListener('devicechange', this.deviceChange);
+    try {
+      const saved = JSON.parse(localStorage.getItem('audio-performance-v1') ?? 'null');
+      if (saved) {
+        this.performanceMode = saved.enabled === true;
+        this.performanceOutputId = this.concreteId(saved.outputId) ? saved.outputId : '';
+        this.performanceMic = saved.mic !== false;
+        for (const [key, value] of [
+          ['performanceMaster', saved.master],
+          ['performanceMicVolume', saved.micVolume],
+        ] as const)
+          if (Number.isFinite(value)) this[key] = Math.max(0, Math.min(1, value));
+      }
+    } catch {}
     void this.refreshDevices().catch(() => {});
-  }
-  get inputFx(): InputFxSettings {
-    return this.inputFxSettings[this.selected];
   }
   updateInputFx(change: Partial<InputFxSettings>): void {
     if (this.calibrationActive) return;
     const base =
       change.preset && change.preset !== this.inputFx.preset
-        ? (this.inputFxMemory[this.selected][change.preset] ??
-          normalizeInputFx({ preset: change.preset }))
+        ? (this.inputFxMemory[change.preset] ?? normalizeInputFx({ preset: change.preset }))
         : this.inputFx;
-    const fx = (this.inputFxSettings[this.selected] = normalizeInputFx({ ...base, ...change }));
-    this.inputFxMemory[this.selected][fx.preset] = fx;
+    const fx = (this.inputFx = normalizeInputFx({ ...base, ...change }));
+    this.inputFxMemory[fx.preset] = fx;
     try {
       localStorage.setItem(
-        'audio-input-fx-v1',
-        JSON.stringify(
-          this.inputFxSettings.map((settings, i) => ({
-            ...settings,
-            presets: this.inputFxMemory[i],
-          })),
-        ),
+        'audio-input-fx-v2',
+        JSON.stringify({ ...fx, presets: this.inputFxMemory }),
       );
     } catch {}
-    this.node?.port.postMessage({ type: 'inputFx', id: this.selected, fx });
+    this.node?.port.postMessage({ type: 'inputFx', fx });
     this.onChange();
   }
   private concreteId(id: unknown): id is string {
@@ -164,6 +199,142 @@ export class AudioSession {
       this.activeOutputId === this.outputId
     );
   }
+  get playbackReady(): boolean {
+    return this.context?.state === 'running' && !!this.node;
+  }
+  get performanceSupported(): boolean {
+    return (
+      this.outputSelectable &&
+      typeof HTMLMediaElement !== 'undefined' &&
+      'setSinkId' in HTMLMediaElement.prototype
+    );
+  }
+  get performanceRouteLocked(): boolean {
+    return (
+      this.routeLocked || this.state.captureBusy || this.recording.active || this.recording.stopping
+    );
+  }
+  get performanceOutputLabel(): string {
+    return (
+      this.outputs.find((d) => d.deviceId === this.performanceOutputId)?.label ||
+      (this.performanceOutputId ? 'Nicht verfügbar' : 'Ausgang auswählen')
+    );
+  }
+  savePerformance(): void {
+    try {
+      localStorage.setItem(
+        'audio-performance-v1',
+        JSON.stringify({
+          enabled: this.performanceMode,
+          outputId: this.performanceOutputId,
+          master: this.performanceMaster,
+          mic: this.performanceMic,
+          micVolume: this.performanceMicVolume,
+        }),
+      );
+    } catch {}
+    this.config({
+      performance: this.performanceMode && this.performanceReady,
+      performanceMaster: this.performanceMaster,
+      performanceMic: this.performanceMic,
+      performanceMicVolume: this.performanceMicVolume,
+    });
+    this.onChange();
+  }
+  private closePerformance(): void {
+    this.performanceReady = false;
+    this.config({ performance: false });
+    const audio = this.performanceAudio;
+    this.performanceAudio = undefined;
+    if (audio) {
+      audio.onerror = audio.onpause = audio.onended = null;
+      audio.pause();
+      audio.srcObject = null;
+    }
+    const destination = this.performanceDestination;
+    this.performanceDestination = undefined;
+    if (destination) {
+      try {
+        this.node?.disconnect(destination, 1, 0);
+      } catch {}
+      destination.stream.getTracks().forEach((track) => track.stop());
+    }
+  }
+  private async openPerformance(): Promise<void> {
+    this.closePerformance();
+    if (!this.performanceMode || !this.context || !this.node || this.disposed) return;
+    try {
+      if (!this.performanceSupported)
+        throw Error('Dieser Browser unterstützt keine getrennten Ausgänge.');
+      if (
+        !this.performanceOutputId ||
+        !this.outputs.some((d) => d.deviceId === this.performanceOutputId)
+      )
+        throw Error('Publikumsausgang auswählen oder Gerät wieder verbinden.');
+      if (this.performanceOutputId === this.outputId)
+        throw Error('Internen Ausgang und Publikumsausgang getrennt auswählen.');
+      const destination = this.context.createMediaStreamDestination();
+      const audio = new Audio();
+      this.performanceDestination = destination;
+      this.performanceAudio = audio;
+      // Resolve the requested sink BEFORE attaching/playing any audio. No system fallback.
+      await (audio as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(
+        this.performanceOutputId,
+      );
+      if (this.disposed || this.performanceAudio !== audio) return;
+      audio.srcObject = destination.stream;
+      this.node.connect(destination, 1, 0);
+      await audio.play();
+      if (this.disposed || this.performanceAudio !== audio) return;
+      const failed = () => {
+        if (this.performanceAudio !== audio) return;
+        this.closePerformance();
+        this.performanceError = 'Publikumsausgabe unterbrochen. Gerät prüfen und neu verbinden.';
+        this.onChange();
+      };
+      audio.onerror = audio.onpause = audio.onended = failed;
+      this.performanceReady = true;
+      this.performanceError = '';
+      this.savePerformance();
+    } catch (error) {
+      this.closePerformance();
+      this.performanceError = this.describe(error);
+      this.onChange();
+    }
+  }
+  async changePerformanceMode(enabled: boolean): Promise<void> {
+    if (this.performanceRouteLocked) return;
+    this.performanceMode = enabled;
+    this.performanceError = '';
+    this.savePerformance();
+    if (!enabled) this.closePerformance();
+    else await this.reconnectPerformance();
+    this.onChange();
+  }
+  async changePerformanceOutput(id: string): Promise<void> {
+    if (this.performanceRouteLocked) return;
+    this.closePerformance();
+    this.performanceOutputId = id;
+    this.performanceError = '';
+    this.savePerformance();
+    await this.reconnectPerformance();
+  }
+  async reconnectPerformance(): Promise<void> {
+    if (this.performanceRouteLocked || !this.performanceMode) return;
+    // Device preselection must not start the microphone/transport.
+    if (!this.context || !this.node) {
+      this.onChange();
+      return;
+    }
+    this.connecting = true;
+    this.onChange();
+    try {
+      await this.openPerformance();
+    } finally {
+      this.connecting = false;
+      this.onChange();
+    }
+  }
   get inputMissing(): boolean {
     return (
       !!this.inputId &&
@@ -190,7 +361,14 @@ export class AudioSession {
     return ['starting', 'running'].includes(this.calibration.phase) || this.state.calibrating;
   }
   get routeLocked(): boolean {
-    return this.firstRecording || this.connecting || this.calibrationActive;
+    return (
+      this.firstRecording ||
+      this.connecting ||
+      this.discovering ||
+      this.calibrationActive ||
+      this.recording.active ||
+      this.recording.stopping
+    );
   }
   get correctionLocked(): boolean {
     return !this.ready || this.state.captureBusy || this.connecting || this.calibrationActive;
@@ -206,6 +384,11 @@ export class AudioSession {
     return [
       `Tatsächlicher Eingang: ${this.actualInput}`,
       `Tatsächlicher Ausgang: ${this.actualOutput}`,
+      ...(this.performanceMode
+        ? [
+            `Publikum: ${this.performanceOutputLabel} · ${this.performanceReady ? 'verbunden' : 'nicht verbunden'}`,
+          ]
+        : []),
       `Audio-Clock: ${this.context?.sampleRate ?? '–'} Hz · Eingangsformat: ${settings?.sampleRate ?? '–'} Hz / ${settings?.channelCount ?? '–'} Kanal/Kanäle`,
       `Context-Buffer (baseLatency): ${ms(this.context?.baseLatency)}`,
       `Ausgabeverzögerung (outputLatency): ${ms(this.context?.outputLatency)}`,
@@ -277,14 +460,17 @@ export class AudioSession {
     this.config({ compensationMs: profile.value });
     this.onChange();
   }
-  async initialize(): Promise<void> {
+  async initialize(playbackOnly = false, audienceAllowed = true): Promise<void> {
     if (this.disposed) throw Error('Audio-Modus geschlossen.');
     if (this.initializing) return this.initializing;
+    this.error = '';
     const task = (async () => {
-      if (!isSecureContext || !navigator.mediaDevices?.getUserMedia)
+      if (!isSecureContext || (!playbackOnly && !navigator.mediaDevices?.getUserMedia))
         throw Error('Audioaufnahme benötigt HTTPS oder localhost und einen unterstützten Browser.');
       this.context ??= new AudioContext({ latencyHint: 'interactive' });
       await this.context.resume();
+      if (this.discovery) await this.discovery;
+      if (this.disposed) return;
       if (!this.node) {
         await this.context.audioWorklet.addModule(
           new URL('audio/pcm-processor.js', document.baseURI).href,
@@ -292,12 +478,17 @@ export class AudioSession {
         if (this.disposed) return;
         this.node = new AudioWorkletNode(this.context, 'pcm-looper', {
           numberOfInputs: 1,
-          numberOfOutputs: 1,
-          outputChannelCount: [2],
+          numberOfOutputs: 3,
+          outputChannelCount: [2, 2, 2],
           channelCount: 2,
           channelCountMode: 'max',
         });
         this.node.port.onmessage = ({ data }) => {
+          if (data.type === 'project') {
+            this.projectRequests.get(data.request)?.(data);
+            this.projectRequests.delete(data.request);
+            return;
+          }
           if (data.type === 'state') {
             this.state = data.state;
             if (this.state.error) this.error = this.state.error;
@@ -310,12 +501,17 @@ export class AudioSession {
           this.onChange();
         };
         this.node.onprocessorerror = () => {
+          void this.recording.stop('Audio-Engine unterbrochen. Vorhandenen Mitschnitt sichern.');
+          this.closePerformance();
+          if (this.performanceMode)
+            this.performanceError = 'Audio-Engine unterbrochen. Publikumsausgabe gestoppt.';
           this.error = 'Audio-Engine unterbrochen. Seite neu laden; Loops sind nicht gespeichert.';
           this.monitor = false;
+          this.monitorSafetyEpoch++;
           this.disconnectInput();
           this.onChange();
         };
-        this.node.connect(this.context.destination);
+        this.node.connect(this.context.destination, 0, 0);
         this.state.tracks.forEach((t) =>
           this.node!.port.postMessage({ type: 'volume', id: t.id, value: t.volume }),
         );
@@ -324,16 +520,21 @@ export class AudioSession {
           .forEach((t) =>
             this.node!.port.postMessage({ type: 'mute', id: t.id, unmuteMode: 'immediate' }),
           );
-        this.inputFxSettings.forEach((fx, id) =>
-          this.node!.port.postMessage({ type: 'inputFx', id, fx }),
-        );
+        this.node.port.postMessage({ type: 'inputFx', fx: this.inputFx });
         this.context.onstatechange = () => {
           if (this.context?.state === 'suspended') {
+            void this.recording.stop('Audio unterbrochen. Vorhandenen Mitschnitt sichern.');
+            this.closePerformance();
+            if (this.performanceMode)
+              this.performanceError = 'Audio unterbrochen. Publikumsausgang neu verbinden.';
             this.monitor = false;
+            this.monitorSafetyEpoch++;
             this.config({ monitor: false });
             if (this.calibrationActive)
               void this.cancelCalibration('Messung durch Audio-Unterbrechung abgebrochen.');
-            this.error = 'Audio angehalten. Über „Audio fortsetzen“ wieder aktivieren.';
+            this.error = this.suspendedWarning;
+          } else if (this.context?.state === 'running' && this.error === this.suspendedWarning) {
+            this.error = '';
           }
           this.onChange();
         };
@@ -342,10 +543,13 @@ export class AudioSession {
         monitor: this.monitor,
         monitorVolume: this.monitorVolume,
         master: this.master,
+        performanceMaster: this.performanceMaster,
+        performanceMic: this.performanceMic,
+        performanceMicVolume: this.performanceMicVolume,
         channels: this.channels,
         selected: this.selected,
       });
-      if (!this.stream?.active) {
+      if (!playbackOnly && !this.stream?.active) {
         await this.refreshDevices();
         try {
           await this.openInput(this.inputId);
@@ -356,6 +560,15 @@ export class AudioSession {
         }
       }
       if (this.activeOutputId !== this.outputId) await this.applyOutput(this.outputId);
+      if (
+        !playbackOnly &&
+        audienceAllowed &&
+        this.performanceMode &&
+        !this.performanceReady &&
+        !this.performanceError
+      )
+        await this.openPerformance();
+      if (this.context.state === 'running' && this.error === this.suspendedWarning) this.error = '';
       this.saveRoute();
       this.restoreCorrection();
     })();
@@ -440,7 +653,9 @@ export class AudioSession {
     if (settings.echoCancellation || settings.noiseSuppression || settings.autoGainControl)
       this.actualSettings += ' · Sprachverarbeitung noch aktiv';
     track.onended = () => {
+      void this.recording.stop('Audio-Eingang getrennt. Vorhandenen Mitschnitt sichern.');
       this.monitor = false;
+      this.monitorSafetyEpoch++;
       this.config({ monitor: false });
       if (this.calibrationActive)
         void this.cancelCalibration('Eingang während der Messung getrennt.');
@@ -468,6 +683,7 @@ export class AudioSession {
     if (!this.node) return;
     await this.send({ type: 'prepareRoute' });
     this.monitor = false;
+    this.monitorSafetyEpoch++;
     const deadline = performance.now() + 2500;
     while (this.state.captureBusy) {
       if (performance.now() > deadline)
@@ -497,13 +713,15 @@ export class AudioSession {
     await this.routeOperation(async () => {
       if (!this.context) {
         this.inputId = id;
-        await this.initialize();
+        await this.refreshDevices();
+        this.saveRoute();
       } else await this.openInput(id);
     });
   }
   async selectTrack(id: number): Promise<boolean> {
     if (id === this.selected) return true;
-    if (this.routeLocked) return false;
+    if (!this.state.tracks[id] || this.connecting || this.discovering || this.calibrationActive)
+      return false;
     const requested = this.trackInputs[id],
       channel = this.trackChannels[id];
     const needsRoute =
@@ -511,6 +729,7 @@ export class AudioSession {
       ((requested !== this.resolvedInput && requested !== this.inputId) ||
         channel !== this.channels);
     if (needsRoute) {
+      if (this.routeLocked) return false;
       let success = false;
       await this.routeOperation(async () => {
         const previous = this.selected,
@@ -560,6 +779,12 @@ export class AudioSession {
     this.activeOutputId = id;
   }
   async changeOutput(id: string): Promise<void> {
+    if (this.performanceRouteLocked) return;
+    if (this.performanceMode && id === this.performanceOutputId) {
+      this.error = 'Internen Ausgang und Publikumsausgang getrennt auswählen.';
+      this.onChange();
+      return;
+    }
     await this.routeOperation(async () => {
       await this.applyOutput(id);
       this.outputId = id;
@@ -624,11 +849,44 @@ export class AudioSession {
     if (!this.state.captureBusy && !this.calibrationActive) this.restoreCorrection();
     this.onChange();
   }
+  async requestDeviceAccess(): Promise<void> {
+    if (this.discovery) return this.discovery;
+    if (this.disposed || this.stream?.active) return;
+    this.discovering = true;
+    this.onChange();
+    const task = (async () => {
+      let preview: MediaStream | undefined;
+      try {
+        if (!isSecureContext || !navigator.mediaDevices?.getUserMedia)
+          throw Error(
+            'Audioaufnahme benötigt HTTPS oder localhost und einen unterstützten Browser.',
+          );
+        preview = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        if (!this.disposed) {
+          await this.refreshDevices();
+          this.saveRoute();
+        }
+      } catch (e) {
+        if (!this.disposed) this.error = this.describe(e);
+      } finally {
+        preview?.getTracks().forEach((track) => track.stop());
+      }
+    })();
+    this.discovery = task;
+    try {
+      await task;
+    } finally {
+      this.discovery = undefined;
+      this.discovering = false;
+      this.onChange();
+    }
+  }
   async rescan(): Promise<void> {
     this.error = '';
     try {
       if (!this.ready) await this.connect();
       await this.refreshDevices();
+      if (this.performanceMode && !this.performanceReady) await this.reconnectPerformance();
     } catch (e) {
       this.error = this.describe(e);
     }
@@ -638,12 +896,22 @@ export class AudioSession {
     const old = this.resolvedOutput;
     void this.refreshDevices()
       .then(() => {
+        if (
+          this.performanceMode &&
+          this.performanceOutputId &&
+          !this.outputs.some((d) => d.deviceId === this.performanceOutputId)
+        ) {
+          this.closePerformance();
+          this.performanceError = 'Publikumsausgang getrennt. Gerät prüfen und neu verbinden.';
+        }
         if (this.outputId && !this.outputs.some((d) => d.deviceId === this.outputId)) {
           this.monitor = false;
+          this.monitorSafetyEpoch++;
           this.config({ monitor: false });
           this.error = 'Gewählter Ausgang getrennt. Ausgabe und Korrekturprofil prüfen.';
         } else if (old && old !== this.resolvedOutput) {
           this.monitor = false;
+          this.monitorSafetyEpoch++;
           this.config({ monitor: false });
           if (this.calibrationActive)
             void this.cancelCalibration(
@@ -661,6 +929,37 @@ export class AudioSession {
   };
   config(values: Record<string, unknown>): void {
     this.node?.port.postMessage({ type: 'config', ...values });
+  }
+  async exportProjectEngine(): Promise<AudioProject['engine']> {
+    if (!this.node) {
+      const e = new PCMEngine();
+      e.command({ type: 'pause' });
+      return e.exportProject();
+    }
+    const request = ++this.request;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.projectRequests.delete(request);
+        reject(Error('Projekt-Export hat nicht geantwortet.'));
+      }, 8000);
+      this.projectRequests.set(request, (data) => {
+        clearTimeout(timer);
+        data.error ? reject(Error(data.error)) : resolve(data.engine);
+      });
+      this.node!.port.postMessage({ type: 'exportProject', request });
+    });
+  }
+  async loadProject(project: AudioProject): Promise<void> {
+    await this.initialize(true);
+    if (this.disposed) throw Error('Audio-Modus geschlossen.');
+    this.closePerformance();
+    this.monitor = false;
+    this.monitorSafetyEpoch++;
+    await this.send(
+      { type: 'importProject', project },
+      project.engine.tracks.flatMap((t) => t.buffer.map((c) => c.buffer as ArrayBuffer)),
+    );
+    this.selected = project.engine.selected;
   }
   async send(command: Record<string, unknown>, transfer: Transferable[] = []): Promise<void> {
     if (!this.node) throw Error('Audio zuerst freigeben.');
@@ -681,6 +980,10 @@ export class AudioSession {
   async press(id: number, fixedBars: number | null = null): Promise<void> {
     this.error = '';
     await this.initialize();
+    if (this.state.paused) {
+      await this.send({ type: 'resume' });
+      return;
+    }
     const t = this.state.tracks[id];
     this.rememberInput();
     if (t.state === 'empty') {
@@ -691,6 +994,11 @@ export class AudioSession {
     } else await this.send({ type: 'press', id });
   }
   async startCalibration(method: 'tap' | 'loopback' = 'tap'): Promise<void> {
+    if (this.recording.active || this.recording.stopping) {
+      this.error = 'Mitschnitt vor der Kalibrierung beenden.';
+      this.onChange();
+      return;
+    }
     if (this.routeLocked) return;
     const run = ++this.calibrationRun;
     this.calibration = {
@@ -705,6 +1013,7 @@ export class AudioSession {
       await this.initialize();
       await this.prepareRoute();
       this.monitor = false;
+      this.monitorSafetyEpoch++;
       this.config({ monitor: false });
       if (run !== this.calibrationRun) return;
       if (this.master < 0.15) {
@@ -772,7 +1081,9 @@ export class AudioSession {
     this.onChange();
   }
   dispose(): void {
+    void this.recording.stop('Audio-Modus geschlossen.');
     this.disposed = true;
+    this.closePerformance();
     navigator.mediaDevices?.removeEventListener('devicechange', this.deviceChange);
     this.disconnectInput();
     this.node?.disconnect();
@@ -780,5 +1091,8 @@ export class AudioSession {
     void this.context?.close();
     for (const resolve of this.awaiting.values()) resolve();
     this.awaiting.clear();
+    for (const resolve of this.projectRequests.values())
+      resolve({ error: 'Audio-Modus geschlossen.' });
+    this.projectRequests.clear();
   }
 }

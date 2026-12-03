@@ -1,5 +1,6 @@
 @let vm = workspace.view();
 @let t = track();
+@let progress = vm.progress(t);
 @let fixedBars = t.fixedBars;
 @let unmuteRemaining =
   t.unmuteAt !== undefined && t.unmuteAt > vm.clock ? (t.unmuteAt - vm.clock) / 1000 : 0;
@@ -20,7 +21,8 @@
     [class.playing]="vm.targetState(t) === 'playing'"
     [class.overdub]="vm.targetState(t) === 'overdub'"
     [class.queued]="t.pending"
-    [style.--progress]="vm.progress(t) + '%'"
+    [class.has-progress]="progress > 0"
+    [style.--progress]="progress + '%'"
     [attr.aria-label]="
       'Spur ' + (t.id + 1) + ': ' + vm.buttonLabel(t) + ' ' + vm.countdown(t, vm.clock)
     "
@@ -29,48 +31,7 @@
     (click)="$event.detail === 0 && vm.trigger(t.id); workspace.refresh()"
   >
     <span class="loop-inner"
-      ><span class="loop-icon" aria-hidden="true">
-        @if (t.state === 'empty' || t.state === 'armed' || t.state === 'recording') {
-          <svg
-            class="ui-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" />
-          </svg>
-        } @else if (t.state === 'overdub') {
-          <svg
-            class="ui-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="8" />
-            <path d="M8 12h8M12 8v8" />
-          </svg>
-        } @else {
-          <svg
-            class="ui-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m8 4 12 8-12 8Z" fill="currentColor" stroke="none" />
-          </svg>
-        }</span
+      ><span app-loop-state-icon [state]="t.state"></span
       ><span class="loop-label">{{ vm.buttonLabel(t) }}</span>
       @if (t.pending) {
         <span class="queue-countdown"

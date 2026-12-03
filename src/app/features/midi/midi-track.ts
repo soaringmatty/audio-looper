@@ -1,3 +1,4 @@
+import { LoopStateIcon } from '../../shared/ui/loop-state-icon';
 import { Component, inject, input } from '@angular/core';
 import { MidiWorkspace } from './midi-workspace';
 import { Track } from './loop-engine';
@@ -7,7 +8,7 @@ import { InstrumentPicker } from '../../shared/ui/instrument-picker/instrument-p
 
 @Component({
   selector: 'article[app-midi-track]',
-  imports: [FormsModule, DecimalPipe, InstrumentPicker],
+  imports: [LoopStateIcon, FormsModule, DecimalPipe, InstrumentPicker],
   templateUrl: './midi-track.html',
 })
 export class MidiTrack {

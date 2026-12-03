@@ -77,7 +77,7 @@
       <label for="unmute-mode-midi">Entmuten</label>
       <info-hint
         label="Info zum Entmuten"
-        text="Stummschalten wirkt sofort. Entmuten am nächsten eigenen Loop-Anfang kann durch erneutes Drücken abgebrochen werden. Shift+1–5 bedient den jeweiligen Track ohne Spurwechsel; Shift+M die ausgewählte Spur."
+        text="Stummschalten wirkt sofort. Entmuten am nächsten eigenen Loop-Anfang kann durch erneutes Drücken abgebrochen werden. Shift+1–5 bedient den jeweiligen Track ohne Spurwechsel; Shift+M die ausgewählte Spur. Alle aktiv (Shift+A) verwendet dieselbe Einstellung pro Spur; erneutes Drücken während einer Vormerkung schaltet alle wieder stumm."
       />
       <select
         id="unmute-mode-midi"
@@ -306,6 +306,13 @@
     <h3>Spielen & Loopen</h3>
     <ul>
       <li><kbd>1–5</kbd> Spur wählen; <kbd>Space / Enter</kbd> Aufnahme / Overdub.</li>
+      <li>
+        <kbd>P / Pause</kbd> pausiert oder setzt phasengenau fort; <kbd>Shift+A</kbd> schaltet alle
+        Spuren stumm/aktiv. Beide funktionieren auch im Editor, nicht in Eingaben oder Dialogen.
+        Alle aktiv merkt Entmuten wie die Einzelspur am jeweiligen Loop-Anfang vor (alternativ
+        Einstellung Sofort). Erneut drücken während einer Vormerkung: alle stumm, verbleibende
+        Vormerkungen abbrechen.
+      </li>
       <li>
         Overdub startet am Loop-Anfang; nochmal drücken bricht die Vormerkung ab. Ein laufender
         Overdub endet in der ersten Zyklushälfte sofort, ab der Mitte am Loop-Ende; erneut drücken
