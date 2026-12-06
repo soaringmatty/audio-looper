@@ -77,6 +77,22 @@
   height: 12px;
   accent-color: #80dfb4;
 }
+.routing-clipping {
+  grid-column: 1 / -1;
+  min-height: 14px;
+  font-size: 11px;
+  line-height: 14px;
+  visibility: hidden;
+}
+.routing-clipping.visible {
+  visibility: visible;
+}
+.calibration-meter {
+  margin-block: 12px;
+}
+.calibration-meter .settings-note {
+  grid-column: 1 / -1;
+}
 .audio-route-footer {
   display: flex;
   flex-wrap: wrap;

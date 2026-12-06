@@ -20,6 +20,28 @@
     <strong>{{ vm.audio.actualInput }}</strong
     ><span>→ {{ vm.audio.actualOutput }}</span>
   </div>
+  <div class="routing-meter calibration-meter">
+    <label for="calibration-input-peak">Eingangspegel</label>
+    <strong [class.clipping]="vm.s.inputPeak >= 0.98">{{
+      vm.s.inputPeak >= 0.98 ? 'Clipping' : vm.peak(vm.s.inputPeak)
+    }}</strong>
+    <meter
+      id="calibration-input-peak"
+      min="0"
+      max="1"
+      low="0.01"
+      high="0.85"
+      optimum="0.4"
+      [value]="vm.s.inputPeak"
+    >
+      {{ vm.peak(vm.s.inputPeak) }}
+    </meter>
+    @if (!vm.audio.ready) {
+      <span class="settings-note"
+        >Pegel verfügbar, sobald Audio für die Messung aktiviert ist.</span
+      >
+    }
+  </div>
   @if (vm.audio.calibration.method === 'tap') {
     <ol>
       <li>
@@ -28,7 +50,7 @@
       </li>
       <li>Ein Takt wird eingezählt: <strong>120 BPM · 4/4</strong>.</li>
       <li>
-        Dann <strong>achtmal am Taktanfang</strong> einen kurzen, deutlichen Klang machen, etwa
+        Dann <strong>sechsmal am Taktanfang</strong> einen kurzen, deutlichen Klang machen, etwa
         „Tsch“, einen perkussiven Klavierton oder ein Klatschen. Dazwischen ruhig bleiben.
       </li>
       <li>Im Rhythmus mitspielen – nicht erst auf den gehörten Klick reagieren.</li>
@@ -78,7 +100,7 @@
             ? 'Testsignale werden gemessen'
             : !vm.s.calibrationInfo?.bar
               ? 'Einzählen · noch nicht spielen'
-              : 'Taktanfang ' + vm.s.calibrationInfo.bar + ' / 8'
+              : 'Taktanfang ' + vm.s.calibrationInfo.bar + ' / 6'
       }}</strong>
       <progress
         [value]="vm.s.calibrationInfo?.elapsed || 0"
@@ -96,7 +118,7 @@
   @if (vm.audio.calibration.phase === 'result') {
     @if (vm.audio.calibration.result; as r) {
       <div class="calibration-result">
-        <strong>{{ r.accepted }} / 8 eindeutige Treffer</strong
+        <strong>{{ r.accepted }} / 6 eindeutige Treffer</strong
         ><span
           >Versatz {{ r.offsetMs | number: '1.0-0' }} ms · Streuung
           {{ r.spreadMs | number: '1.0-0' }} ms</span

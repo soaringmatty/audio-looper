@@ -220,6 +220,7 @@ export class PCMEngine {
         this.error = 'Input FX sind während der Kalibrierung überbrückt.';
         return;
       }
+      if (c.reset) this.inputEffect.reset();
       this.inputEffect.set(normalizeInputFx(c.fx));
       return;
     }
@@ -279,7 +280,7 @@ export class PCMEngine {
         beat = this.rate * 0.5;
       const starts =
         method === 'tap'
-          ? Array.from({ length: 8 }, (_, i) => Math.round(this.rate * 0.25 + beat * 4 * (i + 1)))
+          ? Array.from({ length: 6 }, (_, i) => Math.round(this.rate * 0.25 + beat * 4 * (i + 1)))
           : [0.2, 0.9, 1.6].map((v) => Math.round(v * this.rate));
       const count =
         method === 'tap' ? starts.at(-1) + Math.ceil(this.rate * 1.1) : Math.ceil(this.rate * 2.5);
@@ -616,7 +617,7 @@ export class PCMEngine {
               beat = this.rate * 0.5,
               n = Math.floor(elapsed / beat),
               age = (elapsed - n * beat) / this.rate;
-            if (n >= 0 && n <= 32 && age < 0.035)
+            if (n >= 0 && n <= c.starts.length * 4 && age < 0.035)
               outL = outR =
                 Math.sin(2 * Math.PI * (n % 4 === 0 ? 1300 : 850) * age) *
                 Math.exp(-age * 150) *
@@ -845,7 +846,7 @@ export class PCMEngine {
             bar: Math.max(
               0,
               Math.min(
-                8,
+                this.calibration.starts.length,
                 Math.floor(((this.deviceFrame - this.calibration.start) / this.rate - 0.25) / 2),
               ),
             ),

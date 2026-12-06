@@ -17,6 +17,132 @@ import { BrowserSynth } from '../app/features/midi/synth';
 import { Metronome } from '../app/features/midi/metronome';
 import { audibleNow, outputDelayMs } from '../app/shared/audio-presentation';
 import { PCMEngine } from '../../public/audio/pcm-engine.js';
+import { AudioWorkspace } from '../app/features/audio/audio-workspace';
+import { AudioCalibration } from '../app/features/audio/audio-calibration';
+import { AudioRouting } from '../app/features/audio/audio-routing';
+
+it('audio setup safety: live calibration meter and separate one-second output clipping warnings', async () => {
+  vi.spyOn(AudioSession.prototype, 'requestDeviceAccess').mockResolvedValue();
+  const w = new AudioWorkspace();
+  TestBed.configureTestingModule({ providers: [{ provide: AudioWorkspace, useValue: w }] });
+  const calibration = TestBed.createComponent(AudioCalibration);
+  const routing = TestBed.createComponent(AudioRouting);
+  try {
+    w.audio.performanceMode = true;
+    w.refresh();
+    await calibration.whenStable();
+    await routing.whenStable();
+    const meter = () =>
+      calibration.nativeElement.querySelector('#calibration-input-peak') as HTMLMeterElement;
+    expect(meter().value).toBe(0);
+    w.audio.state.inputPeak = 0.4;
+    w.audio.calibration.phase = 'running';
+    w.audio.state.outputPeak = 1.1;
+    w.audio.state.performancePeak = 1;
+    w.audio.onChange();
+    await calibration.whenStable();
+    await routing.whenStable();
+    expect(meter().value).toBe(0.4);
+    const warnings = () =>
+      Array.from(routing.nativeElement.querySelectorAll('.routing-clipping.visible'));
+    expect(warnings()).toHaveLength(2);
+    const percentages = () =>
+      Array.from(routing.nativeElement.querySelectorAll('.routing-volume strong'), (e: any) =>
+        e.textContent.trim(),
+      );
+    expect(percentages()).toEqual(['80 %', '80 %']);
+    w.audio.state.inputPeak = 0.99;
+    w.audio.state.outputPeak = w.audio.state.performancePeak = 0;
+    w.audio.onChange();
+    await calibration.whenStable();
+    expect(
+      calibration.nativeElement.querySelector('.calibration-meter strong').textContent.trim(),
+    ).toBe('Clipping');
+    expect(w.internalClipping).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await routing.whenStable();
+    expect(warnings()).toHaveLength(0);
+    expect(percentages()).toEqual(['80 %', '80 %']);
+    expect(w.audio.node).toBeUndefined();
+  } finally {
+    calibration.destroy();
+    routing.destroy();
+    w.ngOnDestroy();
+  }
+});
+
+it('audio setup safety: confirmed global reset selects clean and clears actual effect tails; cancellation preserves FX', async () => {
+  vi.spyOn(AudioSession.prototype, 'requestDeviceAccess').mockResolvedValue();
+  const w = new AudioWorkspace();
+  const engine = new PCMEngine(1000);
+  const effect = (engine as any).inputEffect;
+  const postMessage = vi.fn((c: any) => engine.command(c));
+  try {
+    w.audio.updateInputFx({ preset: 'echo', amount: 0.83, echoMs: 200 });
+    w.resetAllTracks();
+    expect(w.audio.inputFx.preset).toBe('echo');
+    w.resetOpen = false;
+    await w.confirmResetAllTracks();
+    expect(w.audio.inputFx.preset).toBe('echo');
+    w.resetOpen = true;
+    await w.confirmResetAllTracks();
+    expect(w.audio.inputFx.preset).toBe('clean');
+    w.audio.node = { port: { postMessage } } as unknown as AudioWorkletNode;
+    vi.spyOn(w.audio, 'send').mockImplementation(async (c: any) => {
+      engine.command(c);
+      w.audio.state = engine.snapshot();
+    });
+    w.audio.updateInputFx({ preset: 'echo' });
+    expect(w.audio.inputFx.amount).toBe(0.83);
+    for (let i = 0; i < 300; i++) effect.process(i === 150 ? 0.5 : 0, 0);
+    expect(effect.echo[0].some((v: number) => v !== 0)).toBe(true);
+    w.resetOpen = true;
+    await w.confirmResetAllTracks();
+    expect(w.audio.inputFx.preset).toBe('clean');
+    expect(effect.config.preset).toBe('clean');
+    expect(effect.echo[0].every((v: number) => v === 0)).toBe(true);
+    effect.process(0.2, 0.1);
+    expect(effect.left).toBe(0.2);
+    expect(effect.right).toBe(0.1);
+    expect(JSON.parse(localStorage.getItem('audio-input-fx-v2')!).presets.echo.amount).toBe(0.83);
+  } finally {
+    w.audio.node = undefined;
+    w.ngOnDestroy();
+  }
+});
+
+it('audio setup safety: reload starts clean while v2 and legacy preset parameters and explicit restoration remain available', () => {
+  for (const legacy of [false, true]) {
+    localStorage.clear();
+    const fx = { preset: 'echo', amount: 0.73, echoMs: 440, feedback: 0.42 };
+    localStorage.setItem(
+      legacy ? 'audio-input-fx-v1' : 'audio-input-fx-v2',
+      JSON.stringify(legacy ? [fx] : fx),
+    );
+    const session = new AudioSession();
+    try {
+      expect(session.inputFx.preset).toBe('clean');
+      expect(session.node).toBeUndefined();
+      session.updateInputFx({ preset: 'echo' });
+      expect(session.inputFx).toMatchObject(fx);
+      // The project loader explicitly uses updateInputFx; a clean startup does not block it.
+      session.updateInputFx({ preset: 'chorus', amount: 0.31 });
+      expect(session.inputFx).toMatchObject({ preset: 'chorus', amount: 0.31 });
+    } finally {
+      session.dispose();
+    }
+    const reloaded = new AudioSession();
+    try {
+      expect(reloaded.inputFx.preset).toBe('clean');
+      reloaded.updateInputFx({ preset: 'chorus' });
+      expect(reloaded.inputFx.amount).toBe(0.31);
+      reloaded.updateInputFx({ preset: 'echo' });
+      expect(reloaded.inputFx).toMatchObject(fx);
+    } finally {
+      reloaded.dispose();
+    }
+  }
+});
 
 const terminate = vi.fn();
 

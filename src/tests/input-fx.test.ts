@@ -135,6 +135,8 @@ it('Preset/Intensität/Details werden global gespeichert und nach Reload normali
     s.dispose();
     s = new AudioSession();
     await s.refreshDevices();
+    expect(s.inputFx.preset).toBe('clean');
+    s.updateInputFx({ preset: 'echo' });
     expect(s.inputFx).toMatchObject({ preset: 'echo', amount: 0.4, bypass: false });
     await s.selectTrack(1);
     expect(s.inputFx).toMatchObject({

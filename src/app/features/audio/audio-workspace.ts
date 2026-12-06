@@ -229,6 +229,21 @@ export class AudioWorkspace implements OnDestroy {
   pedalEnabled = true;
   private held = new Set<string>();
   private pedalDown = false;
+  internalClipping = false;
+  audienceClipping = false;
+  private clippingTimers: Partial<
+    Record<'internalClipping' | 'audienceClipping', ReturnType<typeof setTimeout>>
+  > = {};
+  private holdClipping(key: 'internalClipping' | 'audienceClipping', peak: number): void {
+    if (peak < 1) return;
+    this[key] = true;
+    clearTimeout(this.clippingTimers[key]);
+    this.clippingTimers[key] = setTimeout(() => {
+      this[key] = false;
+      delete this.clippingTimers[key];
+      this.refresh();
+    }, 1000);
+  }
   midiStatus = 'Optional: MIDI-Pedal verbinden';
   constructor() {
     const { master, monitorVolume, ...preferences } = readWorkspacePreferences('audio');
@@ -237,6 +252,8 @@ export class AudioWorkspace implements OnDestroy {
     if (monitorVolume !== undefined) this.audio.monitorVolume = monitorVolume;
     this.audio.onChange = () => {
       const s = this.audio.state;
+      this.holdClipping('internalClipping', s.outputPeak);
+      this.holdClipping('audienceClipping', s.performancePeak);
       if (s.reference !== this.reference) {
         this.reference = s.reference;
         this.candidates =
@@ -518,6 +535,7 @@ export class AudioWorkspace implements OnDestroy {
       }
       this.recordBars.fill(null);
       saveRecordBars('audio', this.recordBars);
+      this.audio.updateInputFx({ preset: 'clean' }, true);
     } catch (e) {
       this.audio.error = String(e);
     }
@@ -899,6 +917,8 @@ export class AudioWorkspace implements OnDestroy {
     }
   };
   ngOnDestroy(): void {
+    this.audio.onChange = () => {};
+    for (const timer of Object.values(this.clippingTimers)) clearTimeout(timer);
     this.fxPreviewRun++;
     this.audio.dispose();
     window.removeEventListener('pagehide', this.pagehide);

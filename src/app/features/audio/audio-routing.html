@@ -87,9 +87,7 @@
     </div>
     <div class="routing-volume">
       <label for="master-volume">Lautstärke</label
-      ><strong [class.clipping]="vm.s.outputPeak >= 1">{{
-        vm.s.outputPeak >= 1 ? 'Clipping' : (vm.audio.master * 100 | number: '1.0-0') + ' %'
-      }}</strong
+      ><strong>{{ (vm.audio.master * 100 | number: '1.0-0') + ' %' }}</strong
       ><input
         id="master-volume"
         aria-label="Gesamtlautstärke"
@@ -100,6 +98,9 @@
         [(ngModel)]="vm.audio.master"
         (input)="vm.settings(); workspace.refresh()"
       />
+      <span class="routing-clipping clipping" [class.visible]="vm.internalClipping" role="status">{{
+        vm.internalClipping ? 'Clipping' : ''
+      }}</span>
     </div>
   </div>
   @if (vm.audio.performanceMode) {
@@ -129,11 +130,7 @@
       </div>
       <div class="routing-volume">
         <label for="performance-volume">Lautstärke</label>
-        <strong [class.clipping]="vm.s.performancePeak >= 1">{{
-          vm.s.performancePeak >= 1
-            ? 'Clipping'
-            : (vm.audio.performanceMaster * 100 | number: '1.0-0') + ' %'
-        }}</strong>
+        <strong>{{ (vm.audio.performanceMaster * 100 | number: '1.0-0') + ' %' }}</strong>
         <input
           id="performance-volume"
           aria-label="Publikumslautstärke"
@@ -144,6 +141,12 @@
           [(ngModel)]="vm.audio.performanceMaster"
           (input)="vm.audio.savePerformance()"
         />
+        <span
+          class="routing-clipping clipping"
+          [class.visible]="vm.audienceClipping"
+          role="status"
+          >{{ vm.audienceClipping ? 'Clipping' : '' }}</span
+        >
       </div>
     </div>
     <div class="performance-mic-row">

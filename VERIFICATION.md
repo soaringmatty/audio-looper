@@ -1,3 +1,22 @@
+# Release v0.17.1 · 6. December 2026
+
+- Public release candidate: three focused `audio setup safety` cases passed (16 unrelated cases skipped). Pages production build passed, main-TQ5L4UMC.js/styles-4JVXDUH2.css,825.84kB initial/175.84kB above the unchanged650kB warning budget. Release check passed21 files. No broad regression, hardware or acoustic acceptance.
+
+- Explicit approval to publish the current local Audio calibration/setup fixes. Existing default GitHub Pages only; preserve public-specific configuration, workflow, development commands and private files. Supersedes the local-only publishing exclusions for these changes. No further features, infrastructure changes, broad regression or hardware/acoustic acceptance.
+
+# Audio setup safety · 6. December 2026
+
+- Approved local scope: calibration dialog uses the existing raw input meter, no extra device activation; reload and confirmed global reset select Clean while retaining per-preset parameters and explicit project FX restore. Reset sends a flagged inputFx command to clear actual DSP tails immediately, including while compensated capture drains. Normal preset switching and stored PCM unchanged. Reset confirmation explains the FX change.
+- Output percentages remain visible; internal/audience Clipping indicators occupy reserved lines and stay visible for one second after the last reported threshold crossing. Timers are cleared on workspace destruction; no gain, limiter or audio-routing change.
+- Three focused cases in src/tests/angular-refactor.test.ts, filter `audio setup safety`, passed through Angular's unit-test builder (16 unrelated cases skipped): rendered calibration input meter/Clipping and both output percentages/warning expiry; cancel/offline/active global reset with actual PCMEngine echo-tail clearing and preserved preset parameters; clean reload from v2/v1 and preserved parameters/explicit FX restore. Initial test compilation referenced an engine internal absent from its public declaration; fixed the fixture cast, no app workaround. Existing input-fx reload expectations and volume-reset port fixture updated without running a broad suite.
+- Final production build passed: main-TQ5L4UMC.js/styles-4JVXDUH2.css,825.84kB initial/175.84kB above the unchanged650kB warning budget. No actual microphone/acoustic check, browser-layout acceptance, broad regression, commit, public sync, deployment or server restart.
+
+# Audio tap calibration · 6. December 2026
+
+- Local requested change: six instead of eight bar-start repetitions, 13.35s capture including count-in/tail; instructions, progress and accepted-hit denominator updated. Six-valid-hit quality threshold, MIDI and cable loopback unchanged.
+- Three focused cases passed in src/tests/audio-calibration.test.ts (filter Einspiel-Kalibrierung|Korrektur gilt pro Take; one unrelated device-profile case skipped): six-hit analysis and invalid-input rejection; actual PCM calibration schedule/completion/progress with preserved loop data/phases; template instruction/progress/result counts. No hardware or broad regression.
+- Production build passed: 824.00kB initial, existing 650kB warning budget exceeded by 174.00kB. No commit, public sync, deployment or server restart.
+
 # Release v0.17.0 · 3. December 2026
 
 - Explicit approval to deploy the current state since v0.16.3: Audio workspace/transport/capture handover, live FX/HardTune, project files and independent shared-mix performance recorder, calibrated audience loop alignment and unified icons; MIDI session shortcuts and shared styles. Earlier local-only publishing exclusions below are superseded for this release. Existing default GitHub Pages only; preserve public-specific build/configuration and private development files. No further features, infrastructure change, broad regression or hardware/acoustic acceptance.

@@ -280,6 +280,7 @@
 @if (vm.resetOpen) {
   <reset-confirmation
     class="looper-design-overlay"
+    description="Alle Aufnahmen und Taktvorgaben werden gelöscht. Die Track-Lautstärken werden zurückgesetzt und der Eingangseffekt auf Kein Effekt gestellt."
     (confirmed)="vm.confirmResetAllTracks(); workspace.refresh()"
     (cancelled)="vm.resetOpen = false; workspace.refresh()"
   />

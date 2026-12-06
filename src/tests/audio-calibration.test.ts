@@ -1,4 +1,5 @@
 import { it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { PCMEngine } from '../../public/audio/pcm-engine.js';
 import { analyzeTaps } from '../../public/audio/tap-calibration.js';
 import { AudioSession } from '../app/features/audio/audio-session';
@@ -14,11 +15,11 @@ function burst(samples: Float32Array, at: number, rate: number) {
   for (let i = 0; i < rate * 0.035; i++)
     samples[Math.round(at) + i] = 0.3 * Math.sin(i * 1.7) * Math.exp(-i / (rate * 0.015));
 }
-it('Einspiel-Kalibrierung: rund 300 ms mit Ausreißern, Stille/mehrdeutige oder schwankende Treffer werden nicht übernommen', () => {
+it('Einspiel-Kalibrierung: sechs Treffer um 300 ms; Ausreißer, Stille, mehrdeutige oder schwankende Treffer werden nicht übernommen', () => {
   const rate = 1000,
-    starts = Array.from({ length: 8 }, (_, i) => 2250 + i * 2000),
-    samples = new Float32Array(18000);
-  const delays = [300, 305, 295, 300, 310, 290, 650, null];
+    starts = Array.from({ length: 6 }, (_, i) => 2250 + i * 2000),
+    samples = new Float32Array(13350);
+  const delays = [300, 305, 295, 300, 310, 290];
   starts.forEach((s, i) => {
     if (delays[i] !== null) burst(samples, s + delays[i]!, rate);
   });
@@ -28,6 +29,10 @@ it('Einspiel-Kalibrierung: rund 300 ms mit Ausreißern, Stille/mehrdeutige oder 
   expect(result.suggestedMs).toBeGreaterThanOrEqual(295);
   expect(result.suggestedMs).toBeLessThanOrEqual(310);
   expect(result.spreadMs).toBeLessThan(30);
+  const outlier = samples.slice();
+  outlier.fill(0, starts[5]);
+  burst(outlier, starts[5] + 650, rate);
+  expect(analyzeTaps(outlier, starts, rate).ok).toBe(false);
   expect(analyzeTaps(new Float32Array(18000), starts, rate).ok).toBe(false);
   const unstable = new Float32Array(18000);
   starts.forEach((s, i) => burst(unstable, s + (i % 2 ? 650 : 100), rate));
@@ -69,13 +74,17 @@ it('Korrektur gilt pro Take; Nachlauf/Route und Kalibrierung erhalten fremde PCM
   e.command({ type: 'calibrate', method: 'tap' });
   const c = (e as any).calibration;
   expect(c).not.toBeNull();
+  expect(c.starts).toEqual([2250, 4250, 6250, 8250, 10250, 12250]);
+  expect(e.snapshot().calibrationInfo?.total).toBe(13.35);
   const before = Array.from(e.tracks[0].buffer[0].slice(0, 400));
-  render(e, c.start + c.samples.length, (f) => {
+  render(e, c.start + c.samples.length + 1, (f) => {
     const relative = f - c.start;
     return c.starts.some((s: number) => relative >= s + 300 && relative < s + 330)
       ? 0.3 * Math.sin(relative * 1.7)
       : 0;
   });
+  expect(c.done).toBe(true);
+  expect(e.snapshot().calibrationInfo?.bar).toBe(6);
   expect(analyzeTaps(c.samples, c.starts, 1000).suggestedMs).toBeGreaterThanOrEqual(295);
   expect(Array.from(e.tracks[0].buffer[0].slice(0, 400))).toEqual(before);
   expect(before).toEqual(samples);
@@ -84,6 +93,16 @@ it('Korrektur gilt pro Take; Nachlauf/Route und Kalibrierung erhalten fremde PCM
   expect(e.tracks[0].start).toBe(start);
   expect(e.tracks[0].length).toBe(400);
   expect(e.tracks[0].state).toBe('playing');
+});
+it('Einspiel-Kalibrierung: Anleitung, Fortschritt und Ergebnis zeigen sechs Wiederholungen', () => {
+  const template = readFileSync(
+    new URL('../app/features/audio/audio-calibration.html', import.meta.url),
+    'utf8',
+  );
+  expect(template).toContain('sechsmal am Taktanfang');
+  expect(template).toContain("'Taktanfang ' + vm.s.calibrationInfo.bar + ' / 6'");
+  expect(template).toContain('{{ r.accepted }} / 6 eindeutige Treffer');
+  expect(template).not.toMatch(/achtmal|\/ 8/);
 });
 it('Geräteliste/Spurzuordnung und unabhängige Signalweg-Profile wechseln bei laufenden Loops ohne deren Reset', async () => {
   const engine = new PCMEngine(1000),

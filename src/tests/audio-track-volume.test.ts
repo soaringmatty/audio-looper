@@ -27,7 +27,7 @@ it('starts all five tracks at unity and resets individual/all gains to 100% befo
     await w.confirmResetAllTracks();
     expect(w.s.tracks.every((t) => t.volume === 1)).toBe(true);
     const send = vi.spyOn(w.audio, 'send').mockResolvedValue();
-    w.audio.node = {} as AudioWorkletNode;
+    w.audio.node = { port: { postMessage: vi.fn() } } as unknown as AudioWorkletNode;
     w.volume(t, 2);
     expect(send).toHaveBeenLastCalledWith({ type: 'volume', id: 0, value: 1.5 });
     w.resetVolume(t);

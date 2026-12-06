@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.17.1 — 2026-12-06
+
+- Show live input level in Audio calibration; start clean on reload and confirmed global reset while retaining per-preset parameters and explicit project FX restore. Reset effect tails immediately. Keep output percentages visible with separate one-second clipping indicators for internal and audience outputs.
+
+- Reduce Audio tap calibration from eight to six bar-start repetitions, matching MIDI. Update instructions, progress and result counts; preserve the six-valid-hit quality threshold and cable-loopback behavior.
+
 ## v0.17.0 — 2026-12-03
 
 - Align audience and performance-recording loop playback with the existing capture-correction delay (0–1000ms) while keeping internal playback, microphone live send and stored PCM unchanged. Bounded device-clock loop-only ring buffer; pause/Stop/mute tails follow the delayed audience timeline, calibration/import/reset clear history. Both audience and encoder retain the same mix; no automatic microphone mute or new delay setting.

@@ -105,11 +105,13 @@ export class AudioSession {
               ? { ...value, amount: 1, tuneRetuneMs: 0, tuneKey: 0, tuneScale: 'major' }
               : value,
           );
-        this.inputFx = restoreFx(saved);
+        const previous = restoreFx(saved);
         for (const { id } of INPUT_FX_PRESETS)
           if (saved.presets?.[id])
             this.inputFxMemory[id] = restoreFx({ ...saved.presets[id], preset: id });
-        this.inputFxMemory[this.inputFx.preset] = this.inputFx;
+        this.inputFxMemory[previous.preset] = previous;
+        // Keep per-preset parameters, but never activate an effect merely by opening the page.
+        this.inputFx = normalizeInputFx(this.inputFxMemory.clean);
         if (!global)
           localStorage.setItem(
             'audio-input-fx-v2',
@@ -143,7 +145,7 @@ export class AudioSession {
     } catch {}
     void this.refreshDevices().catch(() => {});
   }
-  updateInputFx(change: Partial<InputFxSettings>): void {
+  updateInputFx(change: Partial<InputFxSettings>, reset = false): void {
     if (this.calibrationActive) return;
     const base =
       change.preset && change.preset !== this.inputFx.preset
@@ -157,7 +159,7 @@ export class AudioSession {
         JSON.stringify({ ...fx, presets: this.inputFxMemory }),
       );
     } catch {}
-    this.node?.port.postMessage({ type: 'inputFx', fx });
+    this.node?.port.postMessage({ type: 'inputFx', fx, ...(reset ? { reset: true } : {}) });
     this.onChange();
   }
   private concreteId(id: unknown): id is string {
